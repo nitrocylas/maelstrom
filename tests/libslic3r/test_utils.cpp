@@ -15,6 +15,7 @@
 #include "test_utils.hpp"
 
 #include <boost/filesystem.hpp>
+#include <boost/log/trivial.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -668,3 +669,13 @@ TEST_CASE("default_data_dir is the XDG config dir without a portable data_dir fo
     CHECK(Slic3r::default_data_dir() == "/tmp/xdg-test/" SLIC3R_APP_KEY);
 }
 #endif
+
+// The command line hands over an empty name unless it is given --logfile.
+TEST_CASE("No log file is written when none was asked for", "[Utils]")
+{
+    const boost::filesystem::path stray = "00000.log"; // what Boost calls a log without a name
+    boost::filesystem::remove(stray);
+    Slic3r::set_logging_file("");
+    BOOST_LOG_TRIVIAL(error) << "A line for the standard output";
+    CHECK_FALSE(boost::filesystem::exists(stray));
+}

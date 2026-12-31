@@ -839,7 +839,7 @@ void ConfigManipulation::toggle_print_fff_options(DynamicPrintConfig *config, in
     toggle_line("infill_combination_max_layer_height", have_combined_infill, -1, _L("Enable infill combination and use nonzero sparse infill density to show this setting."));
 
     // Infill patterns that support multiline infill.
-    bool          have_multiline_infill_pattern = pattern == ipGyroid || pattern == ipGrid || pattern == ipRectilinear || pattern == ipTpmsD || pattern == ipTpmsFK || pattern == ipCrossHatch || pattern == ipHoneycomb || pattern == ipLateralLattice || pattern == ipLateralHoneycomb || pattern == ipConcentric ||
+    bool          have_multiline_infill_pattern = pattern == ipGyroid || pattern == ipMaelstrom || pattern == ipGrid || pattern == ipRectilinear || pattern == ipTpmsD || pattern == ipTpmsFK || pattern == ipCrossHatch || pattern == ipHoneycomb || pattern == ipLateralLattice || pattern == ipLateralHoneycomb || pattern == ipConcentric ||
                                                   pattern == ipCubic || pattern == ipStars || pattern == ipAlignedRectilinear || pattern == ipLightning || pattern == ip3DHoneycomb || pattern == ipAdaptiveCubic || pattern == ipSupportCubic|| pattern == ipTriangles || pattern == ipQuarterCubic|| pattern == ipArchimedeanChords || pattern == ipHilbertCurve || pattern == ipOctagramSpiral;
 
     // The sparse infill density is the surface density of the adaptive infill; at 100% the infill is solid.
@@ -1221,12 +1221,15 @@ void ConfigManipulation::toggle_print_fff_options(DynamicPrintConfig *config, in
     toggle_line("toolchange_cyclic_order", use_cyclic_ordering, -1, cyclic_order_reason);
     toggle_line("toolchange_cyclic_first_layer", use_cyclic_ordering, -1, cyclic_order_reason);
 
-    toggle_line("prime_volume",have_prime_tower && (!purge_in_primetower || !bSEMM), -1, _L("Enable the prime tower and either disable purging in the prime tower or disable single extruder multimaterial mode."));
+    // Maelstrom: without a tower the prime volume goes into infill deep inside the objects, see Print::_plan_infill_purge().
+    const bool purges_into_infill = !have_prime_tower && config->opt_bool("flush_into_infill");
+    // The support and whole objects take it as well, each by its own setting.
+    const bool primes_without_tower = !have_prime_tower && !is_belt_printer && (purges_into_infill || config->opt_bool("flush_into_support") || !bSEMM);
+    toggle_line("prime_volume", (have_prime_tower && (!purge_in_primetower || !bSEMM)) || primes_without_tower, -1, _L("Enable the prime tower and either disable purging in the prime tower or disable single extruder multimaterial mode."));
     // Orca: the Type 1 tower takes the prime volume of each filament instead.
-    toggle_field("prime_volume", supports_wipe_tower_2, -1, _L("The Type 1 prime tower takes the prime volume from each filament, on its Multimaterial page."));
-
-    for (auto el : {"flush_into_infill", "flush_into_support", "flush_into_objects"})
-        toggle_field(el, have_prime_tower, -1, _L("Enable the prime tower to use this setting."));
+    toggle_field("prime_volume", supports_wipe_tower_2 || primes_without_tower, -1, _L("The Type 1 prime tower takes the prime volume from each filament, on its Multimaterial page."));
+    for (auto el : {"flush_into_infill_depth", "purge_zone"})
+        toggle_line(el, purges_into_infill, -1, _L("Turn off the prime tower and flush into objects' infill to use this setting."));
 
     bool have_avoid_crossing_perimeters = config->opt_bool("reduce_crossing_wall");
     toggle_line("max_travel_detour_distance", have_avoid_crossing_perimeters, -1, _L("Enable avoiding crossing walls to edit the maximum travel detour distance."));

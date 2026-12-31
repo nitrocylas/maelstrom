@@ -25,6 +25,7 @@
 #include <memory>
 #include "slic3r/GUI/Widgets/Label.hpp"
 #include "slic3r/GUI/GUI_Utils.hpp"
+#include "slic3r/GUI/Theme.hpp"
 #include <vector>
 #include <utility>
 #include <wx/arrstr.h>
@@ -107,6 +108,11 @@ wxColour contrasting_text_color(const wxColour& background)
     return background.GetLuminance() < 0.60 ? *wxWHITE : wxColour("#303030");
 }
 
+// The slot widgets below paint straight to the DC, so nobody maps their colors to dark mode for them.
+wxColour accent_color() { return StateColor::darkModeColorFor(Theme::colour(0x009688)); }
+wxColour accent_hover_color() { return StateColor::darkModeColorFor(Theme::colour(0x26A69A)); }
+wxColour unmapped_slot_color() { return StateColor::darkModeColorFor(wxColour("#DFDFDF")); }
+
 long long color_distance_sq(const wxColour& lhs, const wxColour& rhs)
 {
     const long long dr = static_cast<long long>(lhs.Red()) - static_cast<long long>(rhs.Red());
@@ -186,24 +192,24 @@ private:
 
         const wxSize size           = GetSize();
         const int    circle_size    = FromDIP(24);
-        const int    outline_width  = (m_hover && m_enabled) ? FromDIP(2) : FromDIP(1);
+        const bool   highlighted    = m_hover && m_enabled;
+        const int    outline_width  = highlighted ? FromDIP(2) : FromDIP(1);
         const wxRect body_rect(FromDIP(7), FromDIP(26), size.x - FromDIP(14), size.y - FromDIP(32));
-        const wxColour badge_color  = m_enabled ? wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHT)
-                                                : wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT);
-        const wxColour body_border  = m_enabled ? wxSystemSettings::GetColour(wxSYS_COLOUR_BTNSHADOW)
-                                                : wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT);
+        const wxColour dimmed_color = StateColor::darkModeColorFor(wxColour("#ACACAC"));
+        const wxColour badge_color  = highlighted ? accent_hover_color() : m_enabled ? accent_color() : dimmed_color;
+        const wxColour body_border  = m_enabled ? dimmed_color : StateColor::darkModeColorFor(wxColour("#DBDBDB"));
 
         gc->SetPen(*wxTRANSPARENT_PEN);
-        gc->SetBrush(wxBrush((m_hover && m_enabled) ? badge_color.ChangeLightness(130) : badge_color));
+        gc->SetBrush(wxBrush(badge_color));
         gc->DrawEllipse((size.x - circle_size) / 2.0, 0, circle_size, circle_size);
 
         dc.SetFont(::Label::Body_13);
-        dc.SetTextForeground(*wxWHITE);
+        dc.SetTextForeground(contrasting_text_color(badge_color));
         const wxString slot_txt  = wxString::Format("%d", m_slot_id);
         const wxSize   slot_size = dc.GetTextExtent(slot_txt);
         dc.DrawText(slot_txt, (size.x - slot_size.x) / 2, (circle_size - slot_size.y) / 2);
 
-        const wxColour bg_color = m_empty ? wxColour("#F6F6F6") : m_color;
+        const wxColour bg_color = m_empty ? StateColor::darkModeColorFor(wxColour("#F0F0F1")) : m_color;
         gc->SetPen(wxPen(body_border, outline_width));
         gc->SetBrush(wxBrush(bg_color));
         gc->DrawRoundedRectangle(body_rect.x, body_rect.y, body_rect.width, body_rect.height, FromDIP(8));
@@ -255,7 +261,7 @@ public:
         root->Add(grid_row, 0, wxLEFT | wxRIGHT | wxEXPAND, FromDIP(18));
 
         auto* tip = new wxStaticText(this, wxID_ANY, _L("Only materials of the same type can be selected."));
-        tip->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+        tip->SetForegroundColour(StateColor::darkModeColorFor(wxColour("#6B6B6A")));
         root->Add(tip, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, FromDIP(12));
 
         SetSizer(root);
@@ -363,7 +369,7 @@ public:
     void reset_slot()
     {
         m_slot_id = 0;
-        m_slot_color = wxColour("#DDDDDD");
+        m_slot_color = unmapped_slot_color();
         Refresh();
     }
 
@@ -413,12 +419,12 @@ private:
         gc->DrawRoundedRectangle(0, 0, size.x, half_h, FromDIP(3));
         gc->DrawRectangle(0, half_h - FromDIP(3), size.x, FromDIP(3));
 
-        gc->SetBrush(wxBrush(m_mapping_enabled ? m_slot_color : wxColour("#DDDDDD")));
+        gc->SetBrush(wxBrush(m_mapping_enabled ? m_slot_color : unmapped_slot_color()));
         gc->DrawRoundedRectangle(0, half_h, size.x, half_h, FromDIP(3));
         gc->DrawRectangle(0, half_h, size.x, FromDIP(3));
 
         if (m_selected) {
-            gc->SetPen(wxPen(wxColour("#00AE42"), FromDIP(2)));
+            gc->SetPen(wxPen(accent_color(), FromDIP(2)));
             gc->SetBrush(*wxTRANSPARENT_BRUSH);
             gc->DrawRoundedRectangle(0, 0, size.x - FromDIP(1), size.y - FromDIP(1), FromDIP(3));
         } else if (m_color.GetLuminance() > 0.95 || m_slot_color.GetLuminance() > 0.95) {
@@ -456,7 +462,7 @@ private:
     int                  m_tool_id {-1};
     wxColour             m_color;
     wxString             m_name;
-    wxColour             m_slot_color {wxColour("#DDDDDD")};
+    wxColour             m_slot_color {unmapped_slot_color()};
     int                  m_slot_id {0};
     bool                 m_selected {false};
     bool                 m_mapping_enabled {true};

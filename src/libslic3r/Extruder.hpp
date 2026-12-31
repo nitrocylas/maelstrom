@@ -24,6 +24,7 @@ public:
             m_retracted     = 0;
         }
         m_restart_extra = 0;
+        m_toolchange_extra = false;
         m_absolute_E    = 0;
         m_E_rounding_carry = 0;
     }
@@ -41,6 +42,9 @@ public:
     double extrude(double dE);
     double retract(double length, double restart_extra);
     double unretract();
+    // Sets the whole extra once a retraction is complete, also when a wipe had already pulled all of it back. What a tool
+    // change asked for stays until the next unretract(), whatever is retracted after it.
+    void   set_restart_extra(double restart_extra, bool toolchange);
     double E() const { return m_share_extruder ? m_share_E[extruder_id()] : m_E; }
     // E() plus extra, as written to the G-code for the current move. high_precision is the precision of that move,
     // see GCodeWriter::high_precision().
@@ -109,6 +113,8 @@ private:
     double       m_retracted;
     // When retracted, this value stores the extra amount of priming on deretraction.
     double       m_restart_extra;
+    // m_restart_extra is the one of a tool change.
+    bool         m_toolchange_extra{ false };
     // Rounding error of the relative E written so far, carried into the next move by E_to_emit().
     double       m_E_rounding_carry{ 0. };
     double       m_e_per_mm3;

@@ -36,6 +36,11 @@ body
 	display: flex;
 }
 
+/* The notebook pictures have teal outlines */
+#EmptyArea img
+{
+	filter: grayscale(1);
+}
 
 #WholeArea
 {
@@ -144,7 +149,7 @@ body
 .swiper
 {
     --swiper-theme-color: #ff6600;/* 设置Swiper风格 */
-    --swiper-navigation-color: #009688;/* 单独设置按钮颜色 */
+    --swiper-navigation-color: var(--mael-accent, #B8505A);/* 单独设置按钮颜色 */
     --swiper-navigation-size: 30px;/* 设置按钮大小 */
 }
 
@@ -185,12 +190,12 @@ body
 
 .ProcessBarSelected
 {
-	border-left-color:#009688;
+	border-left-color:var(--mael-accent, #B8505A);
 }
 
 .ProcessBarSelected span
 {
-	color:#009688;
+	color:var(--mael-accent, #B8505A);
 }
 
 #Info_ProcessBar.ProcessBarSelected img

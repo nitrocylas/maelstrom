@@ -25,6 +25,7 @@
 #include <unordered_map>
 
 #include "SupportCommon.hpp"
+#include "HoneycombWalls.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/Polygon.hpp"
 #include "libslic3r/Slicing.hpp"
@@ -1955,6 +1956,13 @@ void generate_support_toolpaths(
                 } else if (support_params.support_style == SupportMaterialStyle::smsTreeOrganic &&
                            (config.support_base_pattern == smpNone || config.support_base_pattern == smpDefault)) {
                     tree_supports_generate_paths(base_layer.extrusions, base_layer.polygons_to_extrude(), flow, support_params);
+                    done = true;
+                } else if (config.support_base_pattern == smpHoneycombWalls && support_params.support_style != SupportMaterialStyle::smsTreeOrganic) {
+                    // Trees lean and have round tips, where walls standing in one place find nothing to stand on. They get Honeycomb.
+                    // No outline and no links along the edge: in narrow support those were most of the plastic.
+                    extrusion_entities_append_paths(base_layer.extrusions,
+                        honeycomb_wall_lines(union_ex(base_layer.polygons_to_extrude()), scaled<coord_t>(support_params.support_spacing)),
+                        ExtrusionRole::erSupportMaterial, flow.mm3_per_mm(), flow.width(), flow.height());
                     done = true;
                 }
                 if (! done)

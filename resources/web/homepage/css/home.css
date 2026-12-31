@@ -534,27 +534,95 @@ body.cloud-mode #LeftBoard
 	margin-right: 10px;
 }
 
-#MenuArea
+#Hero
 {
-	height: 140px;
 	display: flex;
 	align-items: center;
-	flex: 0 0 140px;
+	gap: 18px;
+	margin: 40px 0 28px;
+}
+
+#Hero h1
+{
+	font-size: 34px;
+	line-height: 40px;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	color: var(--fg-color-text);
+}
+
+.HeroMark
+{
+	width: 60px;
+	height: 60px;
+	overflow: visible;
+}
+
+.HeroMark path
+{
+	fill: none;
+	stroke: var(--fg-color-text);
+	stroke-width: 22;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	transform-origin: 128px 128px;
+	animation: ArmIn 0.9s cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
+}
+
+.HeroMark path:nth-child(2) { animation-delay: 0.07s; }
+.HeroMark path:nth-child(3) { animation-delay: 0.14s; }
+.HeroMark circle
+{
+	fill: var(--mael-accent, #B8505A);
+	transform-origin: 128px 128px;
+	animation: NozzleIn 0.4s cubic-bezier(0.2, 0.9, 0.25, 1) 0.55s backwards;
+}
+
+/* The three arms wind in to the nozzle once, then the page is still */
+@keyframes ArmIn
+{
+	from { opacity: 0; transform: rotate(-150deg) scale(1.5); }
+}
+
+@keyframes NozzleIn
+{
+	from { opacity: 0; transform: scale(0.2); }
+}
+
+@keyframes RiseIn
+{
+	from { opacity: 0; transform: translateY(10px); }
+}
+
+#MenuArea
+{
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 270px));
+	gap: 16px;
+	flex: none;
 }
 
 .MenuItem
 {
-	border-width: 1px;
-	border-style: solid;
-	border-radius: 13px; /* Same radius with buttons */
-	height: 100px;
-	width: 253px;
-	padding-left: 22px; /* for equal padding (100(height) - 56(MenuItem_icon_size)) / 2 */
 	display: flex;
-	justify-content: flex-start;
-	align-items: center;
-	margin-right: 16px;
+	flex-direction: column;
+	align-items: flex-start;
+	min-width: 0;
+	padding: 18px;
+	border: 1px solid var(--border-color);
+	border-radius: 13px; /* Same radius with buttons */
+	background: var(--bg-color-secondary);
+	color: var(--fg-color-text);
+	font-size: 16px;
+	text-align: left;
+	cursor: pointer;
+	transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.22s cubic-bezier(0.2, 0.9, 0.25, 1);
+	animation: RiseIn 0.4s cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
 }
+
+.MenuItem:nth-child(2) { animation-delay: 0.05s; }
+.MenuItem:nth-child(3) { animation-delay: 0.1s; }
+.MenuItem:nth-child(4) { animation-delay: 0.15s; }
 
 .MenuItem:hover
 {
@@ -562,26 +630,78 @@ body.cloud-mode #LeftBoard
 	background-color: var(--focus-bg-box); /*ORCA color with %25 opacity*/
 }
 
-.MenuIcon
+.MenuItem:active
 {
-	margin-right: 1em;
-	display: flex;
-	flex-direction: column;
-	justify-content: center; /* aligns text content vertically */
+	transform: scale(0.97);
+	transition-duration: 0.07s;
 }
 
-.MenuIcon img
+.MenuItem:focus-visible
 {
-	width:56px;
-	height: 56px;
+	outline: 2px solid var(--main-color-hover);
+	outline-offset: 2px;
+}
+
+.MenuItemMain, .MenuItemMain:hover
+{
+	border-color: transparent;
+	background: var(--main-color);
+	color: #FFF;
+}
+
+.MenuItemMain:hover
+{
+	background: var(--main-color-hover);
+}
+
+.MenuIcon
+{
+	width: 30px;
+	height: 30px;
+	margin-bottom: 22px;
+	fill: none;
+	stroke: var(--main-color-hover);
+	stroke-width: 1.6;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.MenuItemMain .MenuIcon
+{
+	stroke: currentColor;
+}
+
+.MenuName
+{
+	font-weight: 650;
+	line-height: 22px;
 }
 
 .MenuDesc
 {
-	color: var(--fg-color-disabled);
+	font-size: 13px;
+	line-height: 18px;
+	color: var(--fg-color-label);
 }
 
+.MenuItemMain .MenuDesc
+{
+	color: inherit;
+}
 
+@media (prefers-reduced-motion: reduce)
+{
+	.HeroMark path, .HeroMark circle, .MenuItem { animation: none; }
+	.MenuItem { transition: none; }
+}
+
+/* The script fills the list, so this only shows when nothing was opened yet */
+#FileList:not(:has(.FileItem))::before
+{
+	content: "Projects you save or open show up here.";
+	color: var(--fg-color-label);
+	font-size: 14px;
+}
 .Content-Title
 {
 	line-height: 30px;
@@ -626,7 +746,7 @@ body.cloud-mode #LeftBoard
 
 #RecentFileArea
 {
-	margin-top: 10px;
+	margin-top: 30px;
 	flex: 1;
 	display: flex;
 	flex-direction: column;
@@ -799,7 +919,7 @@ body.cloud-mode #LeftBoard
 .CT_Item:hover
 {
 	cursor: pointer;
-	background-color:#009688;
+	background-color:var(--mael-accent, #B8505A);
 	border-radius: 4px;
 	color: #fff;
 }
@@ -1076,7 +1196,7 @@ body.cloud-mode #LeftBoard
 #HotModel_RIGHT_Title:hover
 {
 	cursor: pointer;	
-	color:#009688;	
+	color:var(--mael-accent, #B8505A);	
 }
 
 .HotModelPiece

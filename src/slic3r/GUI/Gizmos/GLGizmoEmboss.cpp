@@ -1,4 +1,5 @@
 #include "GLGizmoEmboss.hpp"
+#include "slic3r/GUI/Theme.hpp"
 #include "EmbossStyleManager.hpp"
 #include "slic3r/GUI/GLCanvas3D.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
@@ -1792,9 +1793,9 @@ void GLGizmoEmboss::push_button_style(bool pressed)
 {
     if (m_is_dark_mode) {
         if (pressed) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(43 / 255.f, 64 / 255.f, 54 / 255.f, 1.f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(43 / 255.f, 64 / 255.f, 54 / 255.f, 1.f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(43 / 255.f, 64 / 255.f, 54 / 255.f, 1.f));
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(::Slic3r::Theme::to_abgr(::Slic3r::Theme::from_token(0x223C3C))));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(::Slic3r::Theme::to_abgr(::Slic3r::Theme::from_token(0x223C3C))));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(::Slic3r::Theme::to_abgr(::Slic3r::Theme::from_token(0x223C3C))));
             ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.f, 174 / 255.f, 66 / 255.f, 1.f));
         }
         else {

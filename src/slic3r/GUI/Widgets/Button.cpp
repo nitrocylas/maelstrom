@@ -1,4 +1,5 @@
 #include "Button.hpp"
+#include "slic3r/GUI/Theme.hpp"
 #include "Label.hpp"
 
 #include "slic3r/GUI/Widgets/StaticBox.hpp"
@@ -45,9 +46,9 @@ Button::Button() : paddingSize(10, 8)
     background_color = StateColor(std::make_pair(0xF0F0F1, (int) StateColor::Disabled),
                                   std::make_pair(0x52c7b8, (int) StateColor::Hovered | StateColor::Checked),
                                   std::make_pair(0x009688, (int) StateColor::Checked),
-                                  std::make_pair(*wxLIGHT_GREY, (int) StateColor::Hovered),
+                                  std::make_pair(0xD4D4D4, (int) StateColor::Hovered), // *wxLIGHT_GREY has no dark mode color
                                   std::make_pair(*wxWHITE, (int) StateColor::Normal));
-    text_color = StateColor(std::make_pair(*wxLIGHT_GREY, (int) StateColor::Disabled), std::make_pair(*wxBLACK, (int) StateColor::Normal));
+    text_color = StateColor(std::make_pair(0xACACAC, (int) StateColor::Disabled), std::make_pair(*wxBLACK, (int) StateColor::Normal));
 }
 
 Button::Button(wxWindow* parent, wxString text, wxString icon, long style, int iconSize, wxWindowID btn_id) : Button()
@@ -192,9 +193,9 @@ void Button::SetVertical(bool vertical)
 
 //                           Background                                             Foreground                       Border on focus
 // Button Colors             0-Disabled 1-Pressed  2-Hover    3-Normal   4-Enabled  5-Disabled 6-Normal   7-Hover    8-Dark     9-Light
-wxString btn_regular[10]  = {"#DFDFDF", "#DFDFDF", "#D4D4D4", "#DFDFDF", "#DFDFDF", "#6B6A6A", "#262E30", "#262E30", "#009688", "#009688"};
-wxString btn_confirm[10]  = {"#DFDFDF", "#009688", "#26A69A", "#009688", "#009688", "#6B6A6A", "#FEFEFE", "#FEFEFE", "#22bfb0", "#00FFD4"};
-wxString btn_alert[10]    = {"#DFDFDF", "#DFDFDF", "#E14747", "#DFDFDF", "#DFDFDF", "#6B6A6A", "#262E30", "#FFFFFD", "#009688", "#009688"};
+wxString btn_regular[10]  = {"#DFDFDF", "#DFDFDF", "#D4D4D4", "#DFDFDF", "#DFDFDF", "#6B6A6A", "#262E30", "#262E30", ::Slic3r::Theme::to_hex(::Slic3r::Theme::from_token(0x009688)), ::Slic3r::Theme::to_hex(::Slic3r::Theme::from_token(0x009688))};
+wxString btn_confirm[10]  = {"#DFDFDF", ::Slic3r::Theme::to_hex(::Slic3r::Theme::from_token(0x009688)), ::Slic3r::Theme::to_hex(::Slic3r::Theme::from_token(0x26A69A)), ::Slic3r::Theme::to_hex(::Slic3r::Theme::from_token(0x009688)), ::Slic3r::Theme::to_hex(::Slic3r::Theme::from_token(0x009688)), "#6B6A6A", "#FEFEFE", "#FEFEFE", "#22bfb0", "#00FFD4"};
+wxString btn_alert[10]    = {"#DFDFDF", "#DFDFDF", "#D01B1B", "#DFDFDF", "#DFDFDF", "#6B6A6A", "#262E30", "#FFFFFD", ::Slic3r::Theme::to_hex(::Slic3r::Theme::from_token(0x009688)), ::Slic3r::Theme::to_hex(::Slic3r::Theme::from_token(0x009688))};
 wxString btn_disabled[10] = {"#DFDFDF", "#DFDFDF", "#DFDFDF", "#DFDFDF", "#DFDFDF", "#6B6A6A", "#6B6A6A", "#262E30", "#DFDFDF", "#DFDFDF"};
 
 void Button::SetStyle(const ButtonStyle style, const ButtonType type)
@@ -263,6 +264,9 @@ void Button::SetStyle(const ButtonStyle style, const ButtonType type)
     this->SetTextColor(StateColor(std::pair(wxColour(clr_arr[5]), (int) StateColor::Disabled),
                                   std::pair(wxColour(clr_arr[7]), (int) StateColor::Hovered),
                                   std::pair(wxColour(clr_arr[6]), (int) StateColor::Normal)));
+
+    // Both ways, because some buttons change their style while they are shown.
+    this->SetCursor(style == ButtonStyle::Disabled ? wxNullCursor : wxCursor(wxCURSOR_HAND));
 
     m_has_style = true;
     m_style     = style;

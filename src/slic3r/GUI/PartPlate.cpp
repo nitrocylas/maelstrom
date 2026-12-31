@@ -14,6 +14,8 @@
 #include "libslic3r/Line.hpp"
 #include "libslic3r/Polyline.hpp"
 #include "libslic3r/ExPolygon.hpp"
+#include "libslic3r/Geometry/ConvexHull.hpp"
+#include "libslic3r/TriangleMeshSlicer.hpp"
 #include <functional>
 #include <iterator>
 #include "libslic3r/BuildVolume.hpp"
@@ -95,6 +97,7 @@
 #include "2DBed.hpp"
 #include "3DBed.hpp"
 #include "PartPlate.hpp"
+#include "Theme.hpp"
 #include "Camera.hpp"
 #include "GUI_Colors.hpp"
 #include "GUI_ObjectList.hpp"
@@ -157,12 +160,12 @@ class Bed3D;
 
 ColorRGBA PartPlate::SELECT_COLOR		= { 0.2666f, 0.2784f, 0.2784f, 1.0f }; //{ 0.4196f, 0.4235f, 0.4235f, 1.0f };
 ColorRGBA PartPlate::UNSELECT_COLOR		= { 0.82f, 0.82f, 0.82f, 1.0f };
-ColorRGBA PartPlate::UNSELECT_DARK_COLOR		= { 0.384f, 0.384f, 0.412f, 1.0f };
+ColorRGBA PartPlate::UNSELECT_DARK_COLOR		= ColorRGBA::from_rgb(Theme::neutral(0x435963));
 ColorRGBA PartPlate::DEFAULT_COLOR		= { 0.5f, 0.5f, 0.5f, 1.0f };
 ColorRGBA PartPlate::LINE_TOP_COLOR		= { 0.89f, 0.89f, 0.89f, 1.0f };
-ColorRGBA PartPlate::LINE_TOP_DARK_COLOR		= { 0.431f, 0.431f, 0.463f, 1.0f };
+ColorRGBA PartPlate::LINE_TOP_DARK_COLOR		= ColorRGBA::from_rgb(Theme::neutral(0x5A727C));
 ColorRGBA PartPlate::LINE_TOP_SEL_COLOR  = { 0.5294f, 0.5451, 0.5333f, 1.0f};
-ColorRGBA PartPlate::LINE_TOP_SEL_DARK_COLOR = { 0.298f, 0.298f, 0.3333f, 1.0f};
+ColorRGBA PartPlate::LINE_TOP_SEL_DARK_COLOR = ColorRGBA::from_rgb(Theme::neutral(0x3E545E));
 ColorRGBA PartPlate::LINE_BOTTOM_COLOR	= { 0.8f, 0.8f, 0.8f, 0.4f };
 ColorRGBA PartPlate::HEIGHT_LIMIT_TOP_COLOR		= { 0.6f, 0.6f, 1.0f, 1.0f };
 ColorRGBA PartPlate::HEIGHT_LIMIT_BOTTOM_COLOR	= { 0.4f, 0.4f, 1.0f, 1.0f };
@@ -1918,6 +1921,23 @@ void PartPlate::render_logo_texture(GLTexture &logo_texture, GLModel& logo_buffe
 	}
 }
 
+int PartPlate::bed_texture_index() const
+{
+	// btDefault should be skipped
+	auto curr_bed_type = get_bed_type();
+	if (curr_bed_type == btDefault) {
+        DynamicConfig& proj_cfg = wxGetApp().preset_bundle->project_config;
+        if (proj_cfg.has(std::string("curr_bed_type")))
+            curr_bed_type = proj_cfg.opt_enum<BedType>(std::string("curr_bed_type"));
+	}
+	const int bed_type_idx = (int)curr_bed_type;
+	if (bed_type_idx < 0 || bed_type_idx >= (int)btCount)
+		return 0;
+    const bool is_single_extruder = wxGetApp().preset_bundle->get_printer_extruder_count() == 1;
+    const auto& allowed = m_partplate_list->m_allow_bed_type_in_double_nozzle;
+    return is_single_extruder || allowed.find(bed_type_idx) != allowed.end() ? bed_type_idx : 0;
+}
+
 void PartPlate::render_logo(bool bottom, bool render_cali)
 {
 	if (!m_partplate_list->render_bedtype_logo) {
@@ -1930,23 +1950,13 @@ void PartPlate::render_logo(bool bottom, bool render_cali)
 		return;
 	}
 
-	m_partplate_list->load_bedtype_textures();
-	m_partplate_list->load_cali_textures();
-    m_partplate_list->load_extruder_only_area_textures();
-	// btDefault should be skipped
-	auto curr_bed_type = get_bed_type();
-	if (curr_bed_type == btDefault) {
-        DynamicConfig& proj_cfg = wxGetApp().preset_bundle->project_config;
-        if (proj_cfg.has(std::string("curr_bed_type")))
-            curr_bed_type = proj_cfg.opt_enum<BedType>(std::string("curr_bed_type"));
-	}
-	int bed_type_idx = (int)curr_bed_type;
-    auto is_single_extruder = wxGetApp().preset_bundle->get_printer_extruder_count() == 1;
-    if (!is_single_extruder) {
-        if (m_partplate_list->m_allow_bed_type_in_double_nozzle.find(bed_type_idx) == m_partplate_list->m_allow_bed_type_in_double_nozzle.end()) {
-            bed_type_idx = 0;
-        }
-    }
+	const int  bed_type_idx       = bed_texture_index();
+	const bool is_single_extruder = wxGetApp().preset_bundle->get_printer_extruder_count() == 1;
+	m_partplate_list->load_bedtype_textures(bed_type_idx);
+	if (render_cali)
+		m_partplate_list->load_cali_textures();
+	if (!is_single_extruder)
+		m_partplate_list->load_extruder_only_area_textures();
 	// render bed textures
 	for (auto &part : m_partplate_list->bed_texture_info[bed_type_idx].parts) {
 		if (part.texture) {
@@ -4059,7 +4069,58 @@ WipeTowerFootprint PartPlate::estimate_wipe_tower_footprint(const DynamicPrintCo
     return Slic3r::estimate_wipe_tower_footprint(config, resolve_wipe_tower_type(config), filament_ids, layer_height, max_height);
 }
 
-Polygons PartPlate::wipe_tower_obstacles(const DynamicPrintConfig &config) const
+// The automatic brim ignores the set width. It came out 7 to 8.5 mm wide on our frames, set to 5.
+static constexpr double AUTO_BRIM = 10.;
+// How far the feet of supports usually stand out from under an object, in mm.
+static constexpr double SUPPORT_REACH = 5.;
+
+// An object's own setting wins over the print preset's.
+static const ConfigOption *object_option(const ModelObject &object, const DynamicPrintConfig &config, const char *key)
+{
+	const ConfigOption *opt = object.config.option(key);
+	return opt != nullptr ? opt : config.option(key);
+}
+
+// What an object adds around itself on the first layer. An auto brim is only sized while slicing,
+// so it is taken at the brim width option too.
+static double object_brim(const ModelObject &object, const DynamicPrintConfig &config)
+{
+	const ConfigOption *brim_type  = object_option(object, config, "brim_type");
+	const ConfigOption *brim_width = object_option(object, config, "brim_width");
+	return brim_type != nullptr && brim_width != nullptr && brim_type->getInt() != static_cast<int>(btNoBrim) ? brim_width->getFloat() : 0.;
+}
+
+// The same with the most an auto brim takes.
+static double object_widest_brim(const ModelObject &object, const DynamicPrintConfig &config)
+{
+	const ConfigOption *brim_type = object_option(object, config, "brim_type");
+	const double        brim      = object_brim(object, config);
+	return brim_type != nullptr && brim_type->getInt() == static_cast<int>(btAutoBrim) ? std::max(brim, AUTO_BRIM) : brim;
+}
+
+ExPolygons PartPlate::wipe_tower_outlines(const DynamicPrintConfig &config, double gap) const
+{
+	Polygons outlines;
+	for (const auto &[obj_id, instance_id] : obj_to_instance_set) {
+		if (!valid_instance(obj_id, instance_id))
+			continue;
+		const ModelObject   *object   = m_model->objects[obj_id];
+		const ModelInstance *instance = object->instances[instance_id];
+		if (!instance->printable)
+			continue;
+		Polygons outline;
+		for (const ModelVolume *volume : object->volumes)
+			if (volume->is_model_part())
+				append(outline, project_mesh(volume->mesh().its, instance->get_matrix() * volume->get_matrix(), [] {}));
+		for (Polygon &polygon : outline)
+			polygon.translate(-scaled(m_origin.x()), -scaled(m_origin.y()));
+		append(outlines, offset(union_(outline), static_cast<float>(scaled(object_brim(*object, config) + gap))));
+	}
+	// Fine curves would only make the search slow.
+	return expolygons_simplify(union_ex(outlines), scaled(0.05));
+}
+
+Polygons PartPlate::wipe_tower_obstacles(const DynamicPrintConfig &config, bool roomy) const
 {
 	Polygons obstacles;
 	for (const auto &[obj_id, instance_id] : obj_to_instance_set) {
@@ -4074,18 +4135,90 @@ Polygons PartPlate::wipe_tower_obstacles(const DynamicPrintConfig &config) const
 		if (hull.size() < 3)
 			continue;
 		hull.translate(-scaled(m_origin.x()), -scaled(m_origin.y()));
-		// An object's own setting wins over the print preset's.
-		auto option_of = [&object, &config](const char *key) {
-			const ConfigOption *opt = object->config.option(key);
-			return opt != nullptr ? opt : config.option(key);
-		};
-		// An auto brim is only sized while slicing, so it is taken at the brim width option too.
-		const ConfigOption *brim_type  = option_of("brim_type");
-		const ConfigOption *brim_width = option_of("brim_width");
-		const double brim = brim_type != nullptr && brim_width != nullptr && brim_type->getInt() != static_cast<int>(btNoBrim) ? brim_width->getFloat() : 0.;
-		append(obstacles, offset(hull, static_cast<float>(scaled(brim + WIPE_TOWER_MARGIN))));
+		double around = object_brim(*object, config);
+		if (roomy) {
+			const ConfigOption *supports = object_option(*object, config, "enable_support");
+			around = std::max(object_widest_brim(*object, config), supports != nullptr && supports->getBool() ? SUPPORT_REACH : 0.);
+		}
+		append(obstacles, offset(hull, static_cast<float>(scaled(around + WIPE_TOWER_MARGIN))));
 	}
 	return obstacles;
+}
+
+std::vector<Vec2d> PartPlate::slides_off_excluded_area(const DynamicPrintConfig &config) const
+{
+	constexpr double GAP = 1.; // mm between an object and the area
+
+	Points corners;
+	for (const BoundingBoxf3 &box : m_exclude_bounding_box)
+		append(corners, box.polygon(true).points);
+	if (corners.empty())
+		return {};
+	// Several areas count as one, with all between them. That can only make the search give up too early.
+	const Polygon excluded = Geometry::convex_hull(std::move(corners));
+
+	Polygons bare, with_brim, with_auto_brim;
+	for (const auto &[obj_id, instance_id] : obj_to_instance_set) {
+		if (!valid_instance(obj_id, instance_id))
+			continue;
+		const ModelObject   *object   = m_model->objects[obj_id];
+		const ModelInstance *instance = object->instances[instance_id];
+		const Polygon        hull     = object->convex_hull_2d(instance->get_matrix());
+		if (!instance->printable || hull.size() < 3)
+			continue;
+		bare.push_back(hull);
+		append(with_brim, offset(hull, static_cast<float>(scaled(object_brim(*object, config)))));
+		append(with_auto_brim, offset(hull, static_cast<float>(scaled(object_widest_brim(*object, config)))));
+	}
+	if (intersection(Polygons{ excluded }, bare).empty())
+		return {};
+
+	BoundingBox bed;
+	for (const Vec2d &corner : m_shape)
+		bed.merge(Point::new_scale(corner));
+	// Seen from the objects it is the area that moves, the other way. So it takes the part of the tower here.
+	const Polygon moving = offset(excluded, static_cast<float>(scaled(GAP))).front();
+	std::vector<Vec2d> slides;
+	for (const Polygons &objects : { with_auto_brim, with_brim, bare }) {
+		const BoundingBox taken = get_extents(objects);
+		const Point       lowest = taken.max - bed.max, highest = taken.min - bed.min;
+		if (lowest.x() > highest.x() || lowest.y() > highest.y())
+			continue;
+		if (const std::optional<Point> anchor = nearest_clear_wipe_tower_anchor(BoundingBox(lowest, highest), moving, objects, Point(0, 0)))
+			slides.emplace_back(-unscaled(*anchor));
+	}
+	return slides;
+}
+
+bool PartPlate::leave_excluded_area(const DynamicPrintConfig &config, const std::function<bool()> &tower_fits)
+{
+	const std::vector<Vec2d> slides = slides_off_excluded_area(config);
+	if (slides.empty())
+		return false;
+	const auto move_all = [this](const Vec2d &by) {
+		for (const auto &[obj_id, instance_id] : obj_to_instance_set) {
+			if (!valid_instance(obj_id, instance_id))
+				continue;
+			ModelObject   *object   = m_model->objects[obj_id];
+			ModelInstance *instance = object->instances[instance_id];
+			instance->set_offset(instance->get_offset() + Vec3d(by.x(), by.y(), 0.));
+			object->invalidate_bounding_box();
+			// On the area it counted as outside the plate, and the prime tower takes no notice of those.
+			if (check_outside(obj_id, instance_id))
+				instance_outside_set.emplace(obj_id, instance_id);
+			else
+				instance_outside_set.erase({ obj_id, instance_id });
+		}
+	};
+	for (const Vec2d &slide : slides) {
+		move_all(slide);
+		if (!tower_fits || tower_fits())
+			return true;
+		move_all(-slide);
+	}
+	// The tower fits nowhere, so the brims may as well have their room.
+	move_all(slides.front());
+	return true;
 }
 
 arrangement::ArrangePolygon PartPlate::estimate_wipe_tower_polygon(const DynamicPrintConfig& config, int plate_index, Vec3d& wt_pos, Vec3d& wt_size, int plate_extruder_size, bool use_global_objects,
@@ -4127,8 +4260,7 @@ arrangement::ArrangePolygon PartPlate::estimate_wipe_tower_polygon(const Dynamic
 	const bool  replace_y = y < margin - tol || y > y_hi + tol;
 	x = replace_x ? std::clamp(x, x_lo_c, x_hi_c) : std::clamp(x, margin, x_hi);
 	y = replace_y ? std::clamp(y, y_lo_c, y_hi_c) : std::clamp(y, margin, y_hi);
-	if (relocation != nullptr && (replace_x || replace_y)) {
-		relocation->moved = true;
+	if (relocation != nullptr && (replace_x || replace_y || relocation->leave_objects)) {
 		// The footprint keeps clear of every object and its brim, and turns about its anchor
 		// as the tower does.
 		Polygon tower({ {scaled(-wp_brim_width), scaled(-wp_brim_width)},
@@ -4137,17 +4269,33 @@ arrangement::ArrangePolygon PartPlate::estimate_wipe_tower_polygon(const Dynamic
 		                {scaled(-wp_brim_width), scaled(depth + wp_brim_width)} });
 		if (const auto *rotation = config.option<ConfigOptionFloat>("wipe_tower_rotation_angle"); rotation != nullptr && rotation->value != 0.)
 			tower.rotate(Geometry::deg2rad(rotation->value));
-		const Polygons objects = wipe_tower_obstacles(config);
-		const Point    placed(scaled(x), scaled(y));
-		// The re-placed spot stands when it is clear. Otherwise take the clear spot nearest the
-		// saved position, keeping the comfort margin where the plate leaves room for it.
-		if (!nearest_clear_wipe_tower_anchor(BoundingBox(placed, placed), tower, objects, placed)) {
+		const Point placed(scaled(x), scaled(y));
+		const auto  is_clear = [&](const Polygons &objects) {
+			return nearest_clear_wipe_tower_anchor(BoundingBox(placed, placed), tower, objects, placed).has_value();
+		};
+		const auto nearest_clear = [&](const Polygons &objects) {
 			const Point saved(scaled(saved_x), scaled(saved_y));
 			std::optional<Point> clear = nearest_clear_wipe_tower_anchor(
 				BoundingBox(Point(scaled(x_lo_c), scaled(y_lo_c)), Point(scaled(x_hi_c), scaled(y_hi_c))), tower, objects, saved);
 			if (!clear)
 				clear = nearest_clear_wipe_tower_anchor(BoundingBox(Point(scaled(margin), scaled(margin)), Point(scaled(x_hi), scaled(y_hi))),
 				                                        tower, objects, saved);
+			return clear;
+		};
+		const bool     off_plate = replace_x || replace_y;
+		const Polygons objects   = wipe_tower_obstacles(config);
+		// The re-placed spot stands when it is clear. One that was fine on the plate only has to go when
+		// it really touches an object: next to one, or in the opening of a frame, is the user's choice.
+		const bool stays = is_clear(objects) || (!off_plate && is_clear(convex_pieces(wipe_tower_outlines(config, 0.))));
+		relocation->moved = off_plate || !stays;
+		// Otherwise take the clear spot nearest the saved position, keeping the comfort margin where the
+		// plate leaves room for it. A big frame fills the plate with its hull, but not with itself.
+		if (!stays) {
+			std::optional<Point> clear = nearest_clear(wipe_tower_obstacles(config, true));
+			if (!clear)
+				clear = nearest_clear(objects);
+			if (!clear && relocation->leave_objects)
+				clear = nearest_clear(convex_pieces(wipe_tower_outlines(config, WIPE_TOWER_MARGIN)));
 			if (clear) {
 				x = static_cast<float>(unscaled(clear->x()));
 				y = static_cast<float>(unscaled(clear->y()));
@@ -4317,7 +4465,7 @@ void PartPlate::generate_plate_name_texture()
     auto l = Label::sysFont(size, true);
     wxFont* font = &l;
 
-	wxColour foreground(0xf2, 0x75, 0x4e, 0xff);
+	wxColour foreground = Theme::to_wx(Theme::accent_hover(Theme::active())); // the plain accent is too dark for the grid
 	if (!m_name_texture.generate_from_text_string(text.ToUTF8().data(), *font, *wxBLACK, foreground)) {
 		BOOST_LOG_TRIVIAL(error) << "PartPlate::generate_plate_name_texture(): generate_from_text_string() failed";
 		return;
@@ -6294,7 +6442,7 @@ void PartPlateList::generate_icon_textures()
 			else
 				file_name = std::to_string(i+1);
 
-			wxColour foreground(0xf2, 0x75, 0x4e, 0xff);
+			wxColour foreground = Theme::to_wx(Theme::accent_hover(Theme::active())); // the plain accent is too dark for the grid
 			if (!m_idx_textures[i].generate_from_text_string(file_name, *font, *wxBLACK, foreground)) {
 				BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 			}
@@ -6335,7 +6483,7 @@ void PartPlateList::release_icon_textures()
 	PartPlateList::is_load_bedtype_textures = false;
     PartPlateList::is_load_extruder_only_area_textures = false;
 	PartPlateList::is_load_cali_texture = false;
-	m_next_bedtype_texture = 0;
+	m_next_bedtype_texture.fill(0);
 	m_next_extruder_only_area_texture = 0;
 	m_next_cali_texture = 0;
 	for (int i = 0; i < btCount; i++) {
@@ -8192,7 +8340,7 @@ bool PartPlateList::set_shapes(const Pointfs              &shape,
 	}
 	is_load_bedtype_textures = false; //reload textures
     is_load_extruder_only_area_textures = false; // reload textures
-	m_next_bedtype_texture = 0;
+	m_next_bedtype_texture.fill(0);
 	m_next_extruder_only_area_texture = 0;
 	calc_bounding_boxes();
 
@@ -8816,6 +8964,15 @@ int PartPlateList::load_gcode_files()
 	return ret;
 }
 
+void PartPlateList::attach_gcode_files(const std::vector<std::string>& paths)
+{
+    for (size_t i = 0; i < m_plate_list.size(); ++i)
+        m_plate_list[i]->m_gcode_path_from_3mf = i < paths.size() ? paths[i] : std::string();
+    load_gcode_files();
+    for (PartPlate* plate : m_plate_list)
+        plate->m_gcode_path_from_3mf.clear();
+}
+
 void PartPlateList::print() const
 {
 	BOOST_LOG_TRIVIAL(trace) << __FUNCTION__ << boost::format("PartPlateList %1%, m_plate_count %2%, current_plate %3%, print_count %4%, current print index %5%, plate cols %6%") % this % m_plate_count % m_current_plate % m_print_list.size() % m_print_index % m_plate_cols;
@@ -9166,21 +9323,19 @@ static bool load_next_part_texture(PartPlateList::BedTextureInfo* infos, size_t 
 	return false;
 }
 
-void PartPlateList::load_bedtype_textures()
+void PartPlateList::load_bedtype_textures(int bed_type)
 {
-	while (load_next_bedtype_texture()) {}
+	while (load_next_bedtype_texture(bed_type)) {}
 }
 
-bool PartPlateList::load_next_bedtype_texture()
+bool PartPlateList::load_next_bedtype_texture(int bed_type)
 {
-	if (PartPlateList::is_load_bedtype_textures)
-		return false;
-	if (m_next_bedtype_texture == 0)
+	// The flag says the parts are laid out for this bed, their textures follow per type.
+	if (!PartPlateList::is_load_bedtype_textures) {
 		init_bed_type_info();
-	if (load_next_part_texture(bed_texture_info, btCount, m_next_bedtype_texture, true))
-		return true;
-	PartPlateList::is_load_bedtype_textures = true;
-	return false;
+		PartPlateList::is_load_bedtype_textures = true;
+	}
+	return load_next_part_texture(&bed_texture_info[bed_type], 1, m_next_bedtype_texture[bed_type], true);
 }
 
 bool PartPlateList::load_logo_texture()
@@ -9230,7 +9385,11 @@ bool PartPlateList::load_next_plate_texture()
 		load_logo_texture();
 		return false;
 	}
-	return load_next_bedtype_texture() || load_next_cali_texture() || load_next_extruder_only_area_texture();
+	if (load_next_bedtype_texture(m_plate_list[m_current_plate]->bed_texture_index()))
+		return true;
+	if (render_cali_logo && load_next_cali_texture())
+		return true;
+	return wxGetApp().preset_bundle->get_printer_extruder_count() > 1 && load_next_extruder_only_area_texture();
 }
 
 void PartPlateList::load_extruder_only_area_textures()

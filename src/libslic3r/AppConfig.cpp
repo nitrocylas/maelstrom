@@ -58,8 +58,10 @@ using namespace nlohmann;
 
 namespace Slic3r {
 
-static const std::string VERSION_CHECK_URL = "https://check-version.orcaslicer.com/latest";
-static const std::string PROFILE_UPDATE_URL = "https://check-version.orcaslicer.com/profile";
+// Both empty on purpose: OrcaSlicer's release feed would offer to replace this app with OrcaSlicer, and
+// the profiles ship with the build. PresetUpdater leaves profiles alone when its URL is empty.
+static const std::string VERSION_CHECK_URL = "";
+static const std::string PROFILE_UPDATE_URL = "";
 
 constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
 
@@ -190,7 +192,7 @@ void AppConfig::set_defaults()
 #endif
 
         if (get("single_instance").empty())
-            set_bool("single_instance", false);
+            set_bool("single_instance", true); // projects get tabs, a second window only costs memory
 
 #ifdef SUPPORT_REMEMBER_OUTPUT_PATH
         if (get("remember_output_path").empty())
@@ -436,7 +438,7 @@ void AppConfig::set_defaults()
 
 #ifdef SUPPORT_DARK_MODE
     if (get("dark_color_mode").empty())
-        set("dark_color_mode", "0");
+        set("dark_color_mode", "1"); // the themes are drawn dark first
 #endif
 
 //#ifdef SUPPORT_SYS_MENU
@@ -631,6 +633,10 @@ void AppConfig::set_defaults()
 
     if (get("recent_models").empty()) {
         set("recent_models", "0");
+    }
+
+    if (get("ai_connections").empty()) {
+        set_bool("ai_connections", true);
     }
 
     // if (get("staff_pick_switch").empty()) {

@@ -54,6 +54,9 @@ enum class SaveStrategy
     MinimalPublished    = 1 << 13,
     // With WithGcode, also the G-code's statistics.
     WithStatistics      = 1 << 14,
+    // Wait until the file is on the disk before it takes the old one's place. For what nobody can make again,
+    // not for backups and temporary files: a busy drive can take many seconds.
+    FlushToDisk         = 1 << 15,
 
     SplitModel = 0x1000 | ProductionExt,
     Encrypted  = SecureContentExt | SplitModel,

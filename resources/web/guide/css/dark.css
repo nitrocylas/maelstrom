@@ -1,26 +1,26 @@
 *
 {
-	color: #efeff0;
-	border-color: #B9B9BC;
+	color: var(--mael-dark-text, #F3EAEA);
+	border-color: var(--mael-dark-quiet, #B9A3A6);
 }
 
 body
 {
-	background-color:#2D2D31; /* ORCA match background color */
-	color: #efeff0;
+	background-color:var(--mael-dark-page, #241D1F); /* ORCA match background color */
+	color: var(--mael-dark-text, #F3EAEA);
 }
 
 .ZScrol::-webkit-scrollbar-thumb {/*滚动条里面小方块*/
-    background-color: #939594;
+    background-color: color-mix(in srgb, var(--mael-dark-line, #554246) 68%, var(--mael-dark-quiet, #B9A3A6));
 }
 
 .ZScrol::-webkit-scrollbar-track {/*滚动条里面轨道*/
-        background: #161817;
+        background: var(--mael-dark-sunken, #1B1517);
 }
 
 #Title div
 {
-	color: #009688;
+	color: var(--mael-accent-hover, #C9646D);
 }
 
 /*-------Text------*/
@@ -32,30 +32,30 @@ body
 
 .TextS2
 {
-	color:#B9B9BC;
+	color:var(--mael-dark-quiet, #B9A3A6);
 }
 
 /*---Policy---*/
 .TextArea1
 {
-	background-color: #4A4A51;
-	color: #BEBEC0;
+	background-color: var(--mael-dark-line, #554246);
+	color: var(--mael-dark-quiet, #B9A3A6);
 }
 
 /*----Region---*/
 .RegionItem:hover
 {
-	background-color:#4C4C55;
+	background-color:color-mix(in srgb, var(--mael-dark-raised, #2D2426) 38%, var(--mael-dark-line, #554246));
 }
 
 .RegionSelected:hover
 {
-	background-color:#009688;
+	background-color:var(--mael-accent, #B8505A);
 	color: #fff;	
 }
 
 /*----Menu----*/
 #Title div.TitleUnselected
 {
-	color: #BEBEC0;
+	color: var(--mael-dark-quiet, #B9A3A6);
 }

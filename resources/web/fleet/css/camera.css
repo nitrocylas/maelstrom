@@ -1,0 +1,27 @@
+/* A printer's live view and its light, in Fleet and Device. */
+.cam {
+  position: relative; width: 100%; height: 100%; overflow: hidden;
+  display: grid; place-items: center; place-content: center; gap: 6px;
+  margin: 0; padding: 0; border: 0; border-radius: var(--radius);
+  background: var(--sunken); color: var(--quiet);
+}
+.cam-picture { display: contents; }
+.cam img, .cam video, .cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity 200ms linear; }
+.cam[data-state="live"] img, .cam[data-state="live"] video, .cam[data-state="live"] canvas { opacity: 1; }
+.cam-note { padding: 0 12px; text-align: center; text-wrap: balance; }
+.cam-on.btn { position: absolute; inset: 0; background: transparent; color: var(--quiet); }
+.cam-on.btn:hover { background: var(--control); color: var(--text); }
+.cam:not([data-state="off"]) .cam-on, .cam[data-state="off"] .cam-tools,
+.cam:not([data-state="error"]) > .btn--quiet, .cam[data-state="live"] .cam-note { display: none; }
+.cam-tools { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 6px; opacity: 0; transition: opacity 120ms linear; }
+.cam:not([data-state="live"]) .cam-tools > :first-child { display: none; }
+.cam:hover .cam-tools, .cam:focus-within .cam-tools, .cam:popover-open .cam-tools { opacity: 1; }
+.cam:popover-open {
+  position: fixed; inset: 0; margin: auto;
+  width: min(94vw, 94vh * 16 / 9); height: auto; aspect-ratio: 16 / 9;
+  box-shadow: var(--shadow);
+}
+.cam:popover-open::backdrop { background: rgb(8 14 17 / 0.75); }
+
+.light[aria-pressed="true"] { color: var(--text); }
+.light[aria-pressed="true"] .icon { fill: currentColor; }

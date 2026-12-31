@@ -1,4 +1,5 @@
 #include "wx/wxprec.h"
+#include "slic3r/GUI/Theme.hpp"
 #include <cstddef>
 #include <wx/time.h>
 #include <wx/dialog.h>
@@ -255,7 +256,7 @@ bool ProgressDialog::Create(const wxString &title, const wxString &message, int 
 #else
         m_gauge->Pulse(); // colors not applied without this. probably it switches to a dc painted version of progressbar
         m_gauge->SetValue(0);
-        m_gauge->SetForegroundColour(wxColour("#009688"));
+        m_gauge->SetForegroundColour(::Slic3r::Theme::colour(0x009688));
         m_gauge->SetBackgroundColour(wxColour("#D9D9D9"));
         wxGetApp().UpdateDarkUI(m_gauge);
 #endif

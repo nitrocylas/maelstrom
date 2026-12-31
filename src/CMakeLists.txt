@@ -169,8 +169,8 @@ endif ()
 
 if (NOT WIN32 AND NOT APPLE)
     # Binary name on unix like systems (Linux, Unix)
-    set_target_properties(OrcaSlicer PROPERTIES OUTPUT_NAME "orca-slicer")
-    set(SLIC3R_APP_CMD "orca-slicer")
+    set_target_properties(OrcaSlicer PROPERTIES OUTPUT_NAME "maelstrom")
+    set(SLIC3R_APP_CMD "maelstrom")
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/dev-utils/platform/unix/build_linux_image.sh.in ${CMAKE_CURRENT_BINARY_DIR}/build_linux_image.sh USE_SOURCE_PERMISSIONS @ONLY)
 endif ()
 
@@ -224,10 +224,17 @@ if (WIN32)
     target_compile_definitions(OrcaSlicer_app_gui PRIVATE "$<$<NOT:$<CONFIG:RelWithDebInfo>>:SLIC3R_WRAPPER_NOCONSOLE>")
     add_dependencies(OrcaSlicer_app_gui OrcaSlicer)
     set_target_properties(OrcaSlicer_app_gui PROPERTIES
-        OUTPUT_NAME "orca-slicer"
+        OUTPUT_NAME "maelstrom"
         WIN32_EXECUTABLE "$<NOT:$<CONFIG:RelWithDebInfo>>"
     )
     target_link_libraries(OrcaSlicer_app_gui PRIVATE boost_headeronly)
+
+    # For AI apps that start a program to talk MCP, see maelstrom_mcp.cpp.
+    add_executable(maelstrom_mcp maelstrom_mcp.cpp)
+    target_include_directories(maelstrom_mcp PRIVATE ${CMAKE_SOURCE_DIR}/deps_src)
+    target_link_libraries(maelstrom_mcp PRIVATE winhttp)
+    target_compile_definitions(maelstrom_mcp PRIVATE UNICODE _UNICODE NOMINMAX)
+    set_target_properties(maelstrom_mcp PROPERTIES OUTPUT_NAME "maelstrom-mcp")
 endif ()
 
 # Link the resources dir to where Slic3r GUI expects it
@@ -323,7 +330,7 @@ else ()
     if (APPLE AND NOT CMAKE_MACOSX_BUNDLE)
         # On OSX, the name of the binary matches the name of the Application.
         add_custom_command(TARGET OrcaSlicer POST_BUILD
-            COMMAND ln -sf OrcaSlicer orca-slicer
+            COMMAND ln -sf OrcaSlicer maelstrom
             WORKING_DIRECTORY "$<TARGET_FILE_DIR:OrcaSlicer>"
             VERBATIM)
     endif ()
@@ -394,6 +401,7 @@ if (WIN32)
     install(TARGETS OrcaSlicer RUNTIME DESTINATION ".")
     if (MSVC)
         install(TARGETS OrcaSlicer_app_gui RUNTIME DESTINATION ".")
+        install(TARGETS maelstrom_mcp RUNTIME DESTINATION ".")
     endif ()
     install(FILES ${output_dlls_${build_type}} DESTINATION ".")
     install(DIRECTORY "${CMAKE_PREFIX_PATH}/libpython/" DESTINATION "python")

@@ -459,6 +459,8 @@ public:
 	// Throws std::invalid_argument for an unknown key, a value the option cannot parse, or a duplicate
 	// key; std::runtime_error when the preset or main window is unavailable.
 	void			apply_preset_config_values(const std::vector<std::pair<std::string, std::string>>& values);
+	// Only the check from above, for a change that spans several tabs. Throws the same and changes nothing.
+	void			check_preset_config_values(const std::vector<std::pair<std::string, std::string>>& values) const;
 	virtual void	reload_config();
     void            update_mode();
     void            update_visibility();

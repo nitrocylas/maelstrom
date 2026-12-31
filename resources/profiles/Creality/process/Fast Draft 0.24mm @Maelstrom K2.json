@@ -1,0 +1,17 @@
+{
+	"type": "process",
+	"name": "Fast Draft 0.24mm @Maelstrom K2",
+	"inherits": "0.24mm Draft @Creality K2 0.4 nozzle",
+	"from": "system",
+	"setting_id": "PwFJGq46tvswSa1N",
+	"instantiation": "true",
+	"description": "Quick test fits and prototypes. Best with a 23 mm3/s filament such as Hyper PLA; slower filaments are clamped by their own volumetric limit.",
+	"compatible_printers": [
+		"Creality K2 0.4 nozzle"
+	],
+	"inner_wall_speed": "240",
+	"sparse_infill_speed": "240",
+	"sparse_infill_density": "10%",
+	"top_shell_layers": "4",
+	"enable_arc_fitting": "disabled"
+}

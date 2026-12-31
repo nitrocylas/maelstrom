@@ -1,4 +1,5 @@
 #include "NotificationManager.hpp"
+#include "slic3r/GUI/Theme.hpp"
 
 #include "HintNotification.hpp"
 #include "SlicingProgressNotification.hpp"
@@ -193,15 +194,15 @@ NotificationManager::PopNotification::PopNotification(const NotificationData &n,
 	, m_evt_handler         (evt_handler)
 	, m_notification_start  (GLCanvas3D::timestamp_now())
 {
-    m_ErrorColor  = ImGuiWrapper::to_ImVec4(decode_color_to_float_array("#E14747")); // ORCA
+    m_ErrorColor  = ImGuiWrapper::to_ImVec4(decode_color_to_float_array("#D01B1B")); // ORCA
     m_WarnColor   = ImGuiWrapper::to_ImVec4(decode_color_to_float_array("#F59B16")); // ORCA
-    m_NormalColor = ImVec4(0, 0.588, 0.533, 1);
+    m_NormalColor = ImGuiWrapper::COL_ORCA;
 
 	m_CurrentColor = m_NormalColor;   //Default
 
 	m_WindowBkgColor = ImVec4(1, 1, 1, 1);
     m_TextColor      = ImVec4(.2f, .2f, .2f, 1.0f);
-    m_HyperTextColor = ImVec4(0, 0.588, 0.533, 1);
+    m_HyperTextColor = ImGuiWrapper::COL_ORCA;
 }
 
 // We cannot call plater()->get_current_canvas3D() from constructor, so we do it here
@@ -267,12 +268,12 @@ void NotificationManager::PopNotification::use_bbl_theme()
  //   OldStyle.Colors[ImGuiCol_WindowBg] = m_WindowBkgColor;
  //   OldStyle.Colors[ImGuiCol_Text]     = m_TextColor;
 
-	m_WindowBkgColor = m_is_dark ? ImVec4(45 / 255.f, 45 / 255.f, 49 / 255.f, 1.f) : ImVec4(1, 1, 1, 1);
+	m_WindowBkgColor = m_is_dark ? ImGui::ColorConvertU32ToFloat4(::Slic3r::Theme::to_abgr(::Slic3r::Theme::neutral(0x16242B))) : ImVec4(1, 1, 1, 1);
 	m_TextColor = m_is_dark ? ImVec4(224 / 255.f, 224 / 255.f, 224 / 255.f, 1.f) : ImVec4(.2f, .2f, .2f, 1.0f);
-	m_HyperTextColor = m_is_dark ? ImVec4(0, 0.588, 0.533, 1) : ImVec4(0, 0.588, 0.533, 1);
-	m_HyperTextColorHover = m_is_dark ? ImVec4(38.f / 255.f, 166.f / 255.f, 154.f / 255.f, 1) : ImVec4(0.f, 129.f / 255.f, 114.f / 255.f, 1); //#26A69A / #008172;
+	m_HyperTextColor = m_is_dark ? ImGuiWrapper::COL_ORCA : ImGuiWrapper::COL_ORCA;
+	m_HyperTextColorHover = m_is_dark ? ImGuiWrapper::COL_ORCA_HOVER : ImGuiWrapper::COL_ORCA_DARK; //#26A69A / #008172;
 
-	m_is_dark ? push_style_color(ImGuiCol_Border, {62 / 255.f, 62 / 255.f, 69 / 255.f, 1.f}, true, m_current_fade_opacity) : push_style_color(ImGuiCol_Border, m_CurrentColor, true, m_current_fade_opacity);
+	m_is_dark ? push_style_color(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(::Slic3r::Theme::to_abgr(::Slic3r::Theme::neutral(0x3A515B))), true, m_current_fade_opacity) : push_style_color(ImGuiCol_Border, m_CurrentColor, true, m_current_fade_opacity);
     push_style_color(ImGuiCol_WindowBg, m_WindowBkgColor, true, m_current_fade_opacity);
     push_style_color(ImGuiCol_Text, m_TextColor, true, m_current_fade_opacity);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, m_WindowRadius / 4);
@@ -2098,6 +2099,19 @@ void NotificationManager::push_slicing_warning_notification(const std::string& t
 	if (push_notification_data(std::move(notification), 0)) {
 		m_pop_notifications.back()->set_gray(gray);
 	}
+}
+void NotificationManager::push_slicing_warning_notification(const std::string& text, ObjectID oid, int warning_step, int warning_msg_id,
+                                                            const std::string& action_text, std::function<bool(wxEvtHandler*)> action)
+{
+	NotificationData data { NotificationType::SlicingWarning, NotificationLevel::WarningNotificationLevel, 0, _u8L("Warning:") + "\n" + text,
+	                        action_text, std::move(action) };
+	data.sub_msg_id = warning_msg_id;
+	data.ori_text = text;
+	// Same kind as the other slicing warnings, so re-slicing clears it the same way.
+	auto notification = std::make_unique<NotificationManager::ObjectIDNotification>(data, m_id_provider, m_evt_handler);
+	notification->object_id = oid;
+	notification->warning_step = warning_step;
+	push_notification_data(std::move(notification), 0);
 }
 void NotificationManager::push_plater_error_notification(const std::string& text)
 {

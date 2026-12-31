@@ -1,0 +1,22 @@
+{
+	"type": "process",
+	"name": "Strong Parts 0.20mm @Maelstrom K2",
+	"inherits": "0.20mm Standard @Creality K2 0.4 nozzle",
+	"from": "system",
+	"setting_id": "FklKkEMenZc53rMJ",
+	"instantiation": "true",
+	"description": "Brackets, hooks, clips and mounts. Puts the plastic in the walls first. Creality ships a Strength preset only for the K2 Plus, so this fills a gap on the K2.",
+	"compatible_printers": [
+		"Creality K2 0.4 nozzle"
+	],
+	"wall_loops": "5",
+	"sparse_infill_density": "25%",
+	"sparse_infill_pattern": "gyroid",
+	"bottom_shell_layers": "5",
+	"staggered_inner_seams": "1",
+	"outer_wall_speed": "100",
+	"inner_wall_speed": "140",
+	"sparse_infill_speed": "140",
+	"internal_solid_infill_speed": "150",
+	"enable_arc_fitting": "disabled"
+}

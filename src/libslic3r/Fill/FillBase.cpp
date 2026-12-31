@@ -84,6 +84,7 @@ Fill* Fill::new_from_type(const InfillPattern type)
     case ipStars:               return new FillStars();
     case ipCubic:               return new FillCubic();
     case ipQuarterCubic:        return new FillQuarterCubic();
+    case ipMaelstrom:           return new FillMaelstrom();
     case ipArchimedeanChords:   return new FillArchimedeanChords();
     case ipHilbertCurve:        return new FillHilbertCurve();
     case ipOctagramSpiral:      return new FillOctagramSpiral();

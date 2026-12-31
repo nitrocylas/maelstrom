@@ -1,0 +1,23 @@
+{
+	"type": "process",
+	"name": "Strong Parts 0.20mm @Maelstrom P1S",
+	"inherits": "0.20mm Strength @BBL X1C",
+	"from": "system",
+	"setting_id": "0HKb9iogGEGJFAl9",
+	"instantiation": "true",
+	"description": "Brackets, clips and load-bearing parts. Keeps Bambu's 6 walls, 25% infill and 60 mm/s outer wall.",
+	"compatible_printers": [
+		"Bambu Lab P1S 0.4 nozzle"
+	],
+	"inner_wall_line_width": "0.5",
+	"inner_wall_speed": [
+		"220",
+		"220"
+	],
+	"sparse_infill_pattern": "gyroid",
+	"sparse_infill_speed": [
+		"200",
+		"200"
+	],
+	"bottom_shell_layers": "5"
+}

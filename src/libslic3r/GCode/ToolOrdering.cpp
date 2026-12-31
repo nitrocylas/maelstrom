@@ -6,6 +6,7 @@
 #include "libslic3r/FilamentGroup.hpp"
 #include "Print.hpp"
 #include "ToolOrdering.hpp"
+#include "InfillPurge.hpp"
 #include "Layer.hpp"
 #include "ClipperUtils.hpp"
 #include "ParameterUtils.hpp"
@@ -3444,10 +3445,28 @@ bool WipingExtrusions::is_overriddable(const ExtrusionEntityCollection& eec, con
     if (object.config().flush_into_objects)
         return true;
 
-    if (!object.config().flush_into_infill || eec.role() != erInternalInfill)
+    if (!object.config().flush_into_infill || (eec.role() != erInternalInfill && eec.role() != erSolidInfill))
         return false;
 
+    // Without a tower only infill deep inside the part may take another colour, so none of it shows through.
+    const Layer *layer = object.get_layer_at_printz(m_layer_tools->print_z, EPSILON);
+    const bool   no_tower = layer != nullptr && layer->has_purge_area;
+    if (eec.role() == erSolidInfill)
+        // Solid infill often sits right under a top surface; only a purge zone, marked by hand, says it is hidden.
+        return no_tower && is_inside_purge_area(eec, layer->purge_zone_area);
+    if (no_tower)
+        return is_inside_purge_area(eec, layer->purge_area);
     return true;
+}
+
+bool WipingExtrusions::is_inside_purge_area(const ExtrusionEntityCollection& eec, const ExPolygons& area)
+{
+    // The area comes a hair bigger than the cut made in Print::_plan_infill_purge(), so pieces ending on its edge count.
+    Polylines lines;
+    eec.collect_polylines(lines);
+    if (lines.empty() || area.empty() || !get_extents(area).contains(get_extents(lines)))
+        return false;
+    return diff_pl(lines, area).empty();
 }
 
 // BBS
@@ -3467,6 +3486,44 @@ bool WipingExtrusions::is_support_overriddable(const ExtrusionRole role, const P
     }
 
     return false;
+}
+
+float WipingExtrusions::take_support_share(const Print& print, const PrintObject* object, const SupportLayer& support_layer, size_t copy, unsigned int old_extruder, unsigned int new_extruder, float volume_to_wipe)
+{
+    const PrintObjectConfig& config = object->config();
+    // The interface filament stays out of the body. What it leaves in a nozzle only matters to one it shares.
+    const int  interface_filament = config.support_interface_not_for_body.value ? config.support_interface_filament.value - 1 : -1;
+    const auto share_nozzle       = [&print](unsigned int a, unsigned int b) {
+        return print.config().single_extruder_multi_material.value && print.get_extruder_id(a) == print.get_extruder_id(b);
+    };
+    if (int(new_extruder) == interface_filament || (int(old_extruder) == interface_filament && share_nozzle(old_extruder, new_extruder)))
+        return volume_to_wipe;
+
+    auto posts_it = m_support_posts.find(object);
+    if (posts_it == m_support_posts.end()) {
+        std::vector<SupportPost> posts = support_posts(*object, support_layer);
+        // Another post first on each layer.
+        if (!posts.empty())
+            std::rotate(posts.begin(), posts.begin() + support_layer.id() % posts.size(), posts.end());
+        posts_it = m_support_posts.emplace(object, std::move(posts)).first;
+    }
+    SupportShares &shares = m_support_shares[object];
+    std::vector<SupportPost> posts = posts_it->second;
+    for (SupportPost &post : posts)
+        post.erase(std::remove_if(post.begin(), post.end(), [&shares, copy](const ExtrusionEntity* line) { return shares.count({line, copy}) > 0; }), post.end());
+    for (const ExtrusionEntity* line : Slic3r::take_support_share(posts, volume_to_wipe)) {
+        shares.emplace(std::make_pair(line, copy), int(new_extruder));
+        volume_to_wipe -= float(line->total_volume());
+    }
+    if (shares.empty())
+        m_support_shares.erase(object);
+    else if (!is_support_overridden(object)) {
+        // All the rest is for a nozzle that flows well by then: the warm one, or else this one, which prints its share first.
+        const bool warm_fits = m_warm_extruder >= 0 && m_warm_extruder != interface_filament && !print.config().filament_soluble.get_at(m_warm_extruder)
+                            && !print.config().filament_is_support.get_at(m_warm_extruder);
+        set_support_extruder_override(object, copy, warm_fits ? m_warm_extruder : int(new_extruder), object->instances().size());
+    }
+    return volume_to_wipe;
 }
 
 // Following function iterates through all extrusions on the layer, remembers those that could be used for wiping after toolchange
@@ -3534,7 +3591,8 @@ float WipingExtrusions::mark_wiping_extrusions(const Print& print, unsigned int 
                         if (!is_overriddable(*fill, print.config(), *object, region))
                             continue;
 
-                        if (wipe_into_infill_only && ! is_infill_first)
+                        // Maelstrom: infill deep inside, see Layer::purge_area, is far enough from the walls to go first.
+                        if (wipe_into_infill_only && ! is_infill_first && ! this_layer->has_purge_area)
                             // In this case we must check that the original extruder is used on this layer before the one we are overridding
                             // (and the perimeters will be finished before the infill is printed):
                             if (!lt.is_extruder_order(lt.wall_extruder_id(region), new_extruder))
@@ -3575,12 +3633,14 @@ float WipingExtrusions::mark_wiping_extrusions(const Print& print, unsigned int 
                         break;
 
                     bool support_overriddable = object_config.support_filament == 0;
-                    bool support_intf_overriddable = object_config.support_interface_filament == 0;
+                    // Maelstrom: with no tower only the support body takes a purge. The interface touches the part, and a
+                    // purge colour there would show on the face it holds up.
+                    bool support_intf_overriddable = object_config.support_interface_filament == 0 && !print.has_infill_purge();
                     if (!support_overriddable && !support_intf_overriddable)
                         break;
 
                     auto &entities = this_support_layer->support_fills.entities;
-                    if (support_overriddable && !is_support_overridden(object) && !(object_config.support_interface_not_for_body.value && !support_intf_overriddable &&(new_extruder==object_config.support_interface_filament-1||old_extruder==object_config.support_interface_filament-1))) {
+                    if (support_overriddable && !print.has_infill_purge() && !is_support_overridden(object) && !(object_config.support_interface_not_for_body.value && !support_intf_overriddable &&(new_extruder==object_config.support_interface_filament-1||old_extruder==object_config.support_interface_filament-1))) {
                         set_support_extruder_override(object, copy, new_extruder, num_of_copies);
                         for (const ExtrusionEntity* ee : entities) {
                             if (ee->role() == erSupportMaterial || ee->role() == erSupportTransition)
@@ -3589,6 +3649,13 @@ float WipingExtrusions::mark_wiping_extrusions(const Print& print, unsigned int 
                             if (volume_to_wipe <= 0.f)
                                 return 0.f;
                         }
+                    }
+
+                    // Maelstrom: with no tower each swap takes lines of a thick post.
+                    if (support_overriddable && print.has_infill_purge()) {
+                        volume_to_wipe = this->take_support_share(print, object, *this_support_layer, copy, old_extruder, new_extruder, volume_to_wipe);
+                        if (volume_to_wipe <= 0.f)
+                            return 0.f;
                     }
 
                     if (support_intf_overriddable && !is_support_interface_overridden(object)) {
@@ -3618,6 +3685,7 @@ float WipingExtrusions::mark_wiping_extrusions(const Print& print, unsigned int 
 // them again and make sure we override it.
 void WipingExtrusions::ensure_perimeters_infills_order(const Print& print)
 {
+    m_support_posts.clear();
 	if (! this->something_overridable)
 		return;
 

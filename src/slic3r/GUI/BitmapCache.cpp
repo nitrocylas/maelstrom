@@ -4,8 +4,10 @@
 #include "../Utils/MacDarkMode.hpp"
 #include "GUI.hpp"
 #include "GUI_Utils.hpp"
+#include "Theme.hpp"
 
 #include <algorithm>
+#include <boost/algorithm/string/predicate.hpp>
 #include <boost/algorithm/string/replace.hpp>
 #include <boost/nowide/cstdio.hpp>
 #include <boost/filesystem.hpp>
@@ -323,6 +325,35 @@ error:
     return NULL;
 }
 
+// nanosvg keeps colors as 0xAABBGGRR.
+static void apply_accent_to_paint(NSVGpaint& paint, bool dark_icon)
+{
+    if (paint.type != NSVG_PAINT_COLOR)
+        return;
+    auto swap_red_blue = [](unsigned int c) { return ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF); };
+    const Theme::Rgb original = swap_red_blue(paint.color);
+    Theme::Rgb       themed   = Theme::from_token(original);
+    if (dark_icon && themed == original)
+        themed = Theme::dark_icon_gray(original);
+    paint.color = (paint.color & 0xFF000000) | swap_red_blue(themed);
+}
+
+void BitmapCache::apply_accent(NSVGimage* image, const std::string& svg_path)
+{
+    if (image == nullptr)
+        return;
+    // Callers build the path with either kind of slash.
+    const std::string images_dir = (boost::filesystem::path(var_dir()) / "").make_preferred().string();
+    if (!boost::starts_with(boost::filesystem::path(svg_path).make_preferred().string(), images_dir))
+        return;
+    // Only the file name counts, the install folder may have "_dark" in it too.
+    const bool dark_icon = boost::filesystem::path(svg_path).filename().string().find("_dark") != std::string::npos;
+    for (NSVGshape* shape = image->shapes; shape != nullptr; shape = shape->next) {
+        apply_accent_to_paint(shape->fill, dark_icon);
+        apply_accent_to_paint(shape->stroke, dark_icon);
+    }
+}
+
 wxBitmap* BitmapCache::load_svg(const std::string &bitmap_name, unsigned target_width, unsigned target_height, 
     const bool grayscale/* = false*/, const bool dark_mode/* = false*/, const std::string& new_color /*= ""*/, const float scale_in_center/* = 0*/)
 {
@@ -343,19 +374,19 @@ wxBitmap* BitmapCache::load_svg(const std::string &bitmap_name, unsigned target_
     replaces["\"#0x00AE42\""] = "\"#009688\"";
     replaces["\"#00FF00\""] = "\"#52c7b8\"";
     if (dark_mode) {
-        replaces["\"#262E30\""] = "\"#EFEFF0\"";
-        replaces["\"#323A3D\""] = "\"#B3B3B5\"";
-        replaces["\"#808080\""] = "\"#818183\"";
+        replaces["\"#262E30\""] = "\"" + Theme::to_hex(Theme::neutral(0xE8F1F0)) + "\"";
+        replaces["\"#323A3D\""] = "\"" + Theme::to_hex(Theme::neutral(0x9DB3BA)) + "\"";
+        replaces["\"#808080\""] = "\"" + Theme::to_hex(Theme::neutral(0x7F969E)) + "\"";
         //replaces["\"#ACACAC\""] = "\"#54545A\"";
-        replaces["\"#CECECE\""] = "\"#54545B\"";
-        replaces["\"#6B6B6B\""] = "\"#818182\"";
+        replaces["\"#CECECE\""] = "\"" + Theme::to_hex(Theme::neutral(0x3F5761)) + "\"";
+        replaces["\"#6B6B6B\""] = "\"" + Theme::to_hex(Theme::neutral(0x7D949C)) + "\"";
         replaces["\"#909090\""] = "\"#FFFFFF\"";
         replaces["\"#00FF00\""] = "\"#FF0000\"";
         replaces["\"#009688\""] = "\"#00675b\"";
-        replaces["\"#F1F1F1\""] = "\"#36363B\"";
-        replaces["#DBDBDB"] = "#4A4A51"; // ORCA border color
-        replaces["#F0F0F1"] = "#333337"; // ORCA disabled background color
-        replaces["#262E30"] = "#EFEFF0"; // ORCA
+        replaces["\"#F1F1F1\""] = "\"" + Theme::to_hex(Theme::neutral(0x1A2B33)) + "\"";
+        replaces["#DBDBDB"] = Theme::to_hex(Theme::neutral(0x3A515B)); // ORCA border color
+        replaces["#F0F0F1"] = Theme::to_hex(Theme::neutral(0x1D2E36)); // ORCA disabled background color
+        replaces["#262E30"] = Theme::to_hex(Theme::neutral(0xE8F1F0)); // ORCA
     } else {
         replaces["#949494"] = "#7C8282"; // ORCA replace icon line color for light theme
     }
@@ -368,7 +399,11 @@ wxBitmap* BitmapCache::load_svg(const std::string &bitmap_name, unsigned target_
 
      NSVGimage *image = nullptr;
     if (strstr(bitmap_name.c_str(), "printer_thumbnail") == NULL) {
-        image =  nsvgParseFromFileWithReplace(Slic3r::var(bitmap_name + ".svg").c_str(), "px", 96.0f, replaces);
+        const std::string svg_path = Slic3r::var(bitmap_name + ".svg");
+        image =  nsvgParseFromFileWithReplace(svg_path.c_str(), "px", 96.0f, replaces);
+        // new_color is usually a filament color, and a teal filament has to stay teal.
+        if (new_color.empty())
+            apply_accent(image, svg_path);
     }
     else {
         std::map<std::string, std::string> temp_replaces;
@@ -427,7 +462,10 @@ wxBitmap* BitmapCache::load_svg2(const std::string& bitmap_name, unsigned target
     
 
     NSVGimage* image = nullptr;
-    image = nsvgParseFromFileWithReplace(Slic3r::var(bitmap_name + ".svg").c_str(), "px", 96.0f, replaces);
+    const std::string svg_path = Slic3r::var(bitmap_name + ".svg");
+    image = nsvgParseFromFileWithReplace(svg_path.c_str(), "px", 96.0f, replaces);
+    if (array_new_color.empty())
+        apply_accent(image, svg_path);
 
     if (image == nullptr)
         return nullptr;
@@ -583,7 +621,7 @@ bool BitmapCache::load_from_svg_file_change_color(const std::string &filename, u
     temp_color[7]             = '\0';
     unsigned int change_color = nsvg__parseColorHex(temp_color);
     change_color |= (unsigned int) (1.0f * 255) << 24; // opacity
-    unsigned int green_color = 0xFF889600; // #009688
+    unsigned int green_color = 0xFF889600; // #009688, the color in the file. This parse must not go through apply_accent().
     for (NSVGshape* shape = image->shapes; shape != nullptr; shape = shape->next) {
         // find green color
         if (shape->fill.color == green_color) {

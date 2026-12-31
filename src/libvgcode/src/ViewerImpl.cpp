@@ -983,6 +983,7 @@ void ViewerImpl::reset()
     // swap rather than clear: these are sized by the print, and a reset means the memory
     // should go back, not sit reserved until the next load
     std::vector<PathVertex>().swap(m_vertices);
+    m_move_settings = MoveSettingsList();
     std::vector<ColorWithAlpha>().swap(m_vertices_colors);
     m_has_translucent_colors = false;
     m_enabled_translucent_segments_count = 0;
@@ -1129,6 +1130,7 @@ void ViewerImpl::load(GCodeInputData&& gcode_data)
     reset();
 
     m_vertices = std::move(gcode_data.vertices);
+    m_move_settings = std::move(gcode_data.move_settings);
     m_tool_colors = std::move(gcode_data.tools_colors);
     m_color_print_colors = std::move(gcode_data.color_print_colors);
     m_vertices_colors.resize(m_vertices.size());
@@ -1178,11 +1180,6 @@ void ViewerImpl::load(GCodeInputData&& gcode_data)
             }
 #endif // VGCODE_ENABLE_COG_AND_TOOL_MARKERS
         }
-    }
-
-    // Populate layer_duration for each vertex from the accumulated layer times
-    for (PathVertex& v : m_vertices) {
-        v.layer_duration = m_layers.get_layer_time(m_settings.time_mode, static_cast<size_t>(v.layer_id));
     }
 
     // Index of the first vertex of each layer, walked back to front so that a layer with no
@@ -1236,35 +1233,40 @@ void ViewerImpl::load(GCodeInputData&& gcode_data)
     // the last component is a dummy float to comply with GL_RGBA32F format
     std::vector<Vec4> positions;
     std::vector<Vec4> heights_widths_angles;
-    positions.reserve(m_vertices.size());
-    heights_widths_angles.reserve(m_vertices.size());
-    extract_pos_and_or_hwa(m_vertices, m_travels_radius, m_wipes_radius, m_valid_lines_bitset, &positions, &heights_widths_angles, true);
-
-    if (!positions.empty()) {
+    if (!m_vertices.empty()) {
 #ifdef ENABLE_OPENGL_ES
+        extract_pos_and_or_hwa(m_vertices, m_travels_radius, m_wipes_radius, m_valid_lines_bitset, &positions, &heights_widths_angles, true);
         m_texture_data.init(positions.size());
         // create and fill position textures
         m_texture_data.set_positions(positions);
         // create and fill height, width and angle textures
         m_texture_data.set_heights_widths_angles(heights_widths_angles);
 #else
-        m_positions_tex_size = positions.size() * sizeof(Vec3);
-        m_height_width_angle_tex_size = heights_widths_angles.size() * sizeof(Vec3);
+        const size_t buffer_size = m_vertices.size() * sizeof(Vec4);
+        m_positions_tex_size = buffer_size;
+        m_height_width_angle_tex_size = buffer_size;
 
         int old_bound_texture = 0;
         glsafe(glGetIntegerv(GL_TEXTURE_BINDING_BUFFER, &old_bound_texture));
 
+        // One after the other, each takes 200 MB on a big plate. Smaller pieces with glBufferSubData don't help:
+        // AMD's driver then keeps a second copy of all of it in RAM.
+        extract_pos_and_or_hwa(m_vertices, m_travels_radius, m_wipes_radius, m_valid_lines_bitset, &positions, nullptr, true);
+
         // create and fill positions buffer
         glsafe(glGenBuffers(1, &m_positions_buf_id));
         glsafe(glBindBuffer(GL_TEXTURE_BUFFER, m_positions_buf_id));
-        glsafe(glBufferData(GL_TEXTURE_BUFFER, positions.size() * sizeof(Vec4), positions.data(), GL_STATIC_DRAW));
+        glsafe(glBufferData(GL_TEXTURE_BUFFER, buffer_size, positions.data(), GL_STATIC_DRAW));
         glsafe(glGenTextures(1, &m_positions_tex_id));
         glsafe(glBindTexture(GL_TEXTURE_BUFFER, m_positions_tex_id));
+
+        std::vector<Vec4>().swap(positions);
+        extract_pos_and_or_hwa(m_vertices, m_travels_radius, m_wipes_radius, m_valid_lines_bitset, nullptr, &heights_widths_angles);
 
         // create and fill height, width and angles buffer
         glsafe(glGenBuffers(1, &m_heights_widths_angles_buf_id));
         glsafe(glBindBuffer(GL_TEXTURE_BUFFER, m_heights_widths_angles_buf_id));
-        glsafe(glBufferData(GL_TEXTURE_BUFFER, heights_widths_angles.size() * sizeof(Vec4), heights_widths_angles.data(), GL_DYNAMIC_DRAW));
+        glsafe(glBufferData(GL_TEXTURE_BUFFER, buffer_size, heights_widths_angles.data(), GL_DYNAMIC_DRAW));
         glsafe(glGenTextures(1, &m_heights_widths_angles_tex_id));
         glsafe(glBindTexture(GL_TEXTURE_BUFFER, m_heights_widths_angles_tex_id));
 
@@ -1557,10 +1559,6 @@ void ViewerImpl::set_time_mode(ETimeMode mode)
 {
     m_settings.time_mode = mode;
     m_settings.update_colors = true;
-    // Update layer_duration for all vertices based on the new time mode
-    for (PathVertex& v : m_vertices) {
-        v.layer_duration = m_layers.get_layer_time(mode, static_cast<size_t>(v.layer_id));
-    }
 }
 
 void ViewerImpl::set_layers_view_range(Interval::value_type min, Interval::value_type max)
@@ -1763,26 +1761,26 @@ Color ViewerImpl::get_vertex_color(const PathVertex& v) const
     }
     case EViewType::FanSpeed:
     {
-        return v.is_travel() ? get_option_color(move_type_to_option(v.type)) : m_fan_speed_range.get_color_at(v.fan_speed);
+        return v.is_travel() ? get_option_color(move_type_to_option(v.type)) : m_fan_speed_range.get_color_at(get_move_settings(v).fan_speed);
     }
     case EViewType::Temperature:
     {
-        return v.is_travel() ? get_option_color(move_type_to_option(v.type)) : m_temperature_range.get_color_at(v.temperature);
+        return v.is_travel() ? get_option_color(move_type_to_option(v.type)) : m_temperature_range.get_color_at(get_move_settings(v).temperature);
     }
 // ORCA: Add Pressure Advance visualization support
     case EViewType::PressureAdvance:
     {
-        return v.is_travel() ? get_option_color(move_type_to_option(v.type)) : m_pressure_advance_range.get_color_at(v.pressure_advance);
+        return v.is_travel() ? get_option_color(move_type_to_option(v.type)) : m_pressure_advance_range.get_color_at(get_move_settings(v).pressure_advance);
     }
     // ORCA: Add Acceleration visualization support
     case EViewType::Acceleration:
     {
-        return m_acceleration_range.get_color_at(v.acceleration);
+        return m_acceleration_range.get_color_at(get_move_settings(v).acceleration);
     }
     // ORCA: Add Jerk visualization support
     case EViewType::Jerk:
     {
-        return m_jerk_range.get_color_at(v.jerk);
+        return m_jerk_range.get_color_at(get_move_settings(v).jerk);
     }
     case EViewType::VolumetricFlowRate:
     {
@@ -2154,11 +2152,12 @@ void ViewerImpl::update_color_ranges()
                 m_volumetric_rate_range.update(round_to_bin(v.volumetric_rate()));
                 m_actual_volumetric_rate_range.update(round_to_bin(v.actual_volumetric_rate()));
             }
-            m_fan_speed_range.update(round_to_bin(v.fan_speed));
-            m_temperature_range.update(round_to_bin(v.temperature));
+            const MoveSettings& settings = get_move_settings(v);
+            m_fan_speed_range.update(round_to_bin(settings.fan_speed));
+            m_temperature_range.update(round_to_bin(settings.temperature));
             // ORCA: Add Pressure Advance visualization support
-            if (v.pressure_advance >= 0.0f)
-                m_pressure_advance_range.update(v.pressure_advance);
+            if (settings.pressure_advance >= 0.0f)
+                m_pressure_advance_range.update(settings.pressure_advance);
         }
         if ((v.is_travel() && m_settings.options_visibility[size_t(EOptionType::Travels)]) ||
             (v.is_wipe() && m_settings.options_visibility[size_t(EOptionType::Wipes)]) ||
@@ -2166,9 +2165,9 @@ void ViewerImpl::update_color_ranges()
             m_speed_range.update(v.feedrate);
             m_actual_speed_range.update(v.actual_feedrate);
             // ORCA: Add Acceleration visualization support
-            m_acceleration_range.update(v.acceleration);
+            m_acceleration_range.update(get_move_settings(v).acceleration);
             // ORCA: Add Jerk visualization support
-            m_jerk_range.update(v.jerk);
+            m_jerk_range.update(get_move_settings(v).jerk);
         }
     }
 
@@ -2195,7 +2194,8 @@ void ViewerImpl::update_heights_widths()
 
     glsafe(glBindBuffer(GL_TEXTURE_BUFFER, m_heights_widths_angles_buf_id));
 
-    Vec3* buffer = static_cast<Vec3*>(glMapBuffer(GL_TEXTURE_BUFFER, GL_WRITE_ONLY));
+    // Vec4, as load() uploads them. READ_WRITE, or the other heights and widths would be lost.
+    Vec4* buffer = static_cast<Vec4*>(glMapBuffer(GL_TEXTURE_BUFFER, GL_READ_WRITE));
     glcheck();
 
     for (size_t i = 0; i < m_vertices.size(); ++i) {

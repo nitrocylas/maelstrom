@@ -1,0 +1,50 @@
+/* Home and Device look like Prepare: a panel on the left, a scene on the right. On top of maelstrom.css. */
+:root {
+  --side: 392px; /* kLeftNavWidth in WebViewDialog.cpp */
+  --scene: color-mix(in srgb, var(--page) 60%, var(--line));
+  --glow: color-mix(in srgb, var(--accent) 17%, var(--scene));
+}
+:root[data-orca-theme="light"] { --scene: color-mix(in srgb, var(--page) 70%, var(--line)); }
+
+body {
+  margin: 0; height: 100vh; display: flex; overflow: hidden;
+  background: var(--page); color: var(--text);
+  font: var(--size-body)/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
+
+/* Panel */
+.side { width: var(--side); flex: none; display: flex; flex-direction: column; overflow-y: auto; border-right: 1px solid var(--line); }
+.side h2 { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; background: var(--raised); font-weight: 600; }
+.side h2 .icon { color: var(--accent); }
+.line {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 8px;
+  border: 0; border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 140ms linear;
+}
+.line:hover { background: var(--raised); }
+.line:active { background: var(--control); }
+.line-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line-side { flex: none; color: var(--quiet); }
+
+/* Progress */
+.meter { height: 5px; margin: 9px 0 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--accent); transform-origin: 0 50%; transition: transform 700ms var(--ease), background-color 300ms linear; }
+
+/* A bed with something on it, see home/js/scene.js */
+.scene { display: block; overflow: visible; }
+.scene-plate { fill: color-mix(in srgb, var(--accent) 13%, var(--sunken)); stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; transition: stroke 300ms linear; }
+:root[data-orca-theme="light"] .scene-plate { fill: color-mix(in srgb, var(--accent) 9%, var(--raised)); }
+.scene-fine, .scene-strong { fill: none; stroke: var(--accent); stroke-width: 0.8; opacity: 0.22; }
+.scene-strong { stroke-width: 1.1; opacity: 0.45; }
+.scene-ghost { opacity: 0.2; }
+.scene-grows { animation: grow-in 600ms linear; }
+@keyframes grow-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before { transition-duration: 1ms !important; animation-duration: 1ms !important; }
+}

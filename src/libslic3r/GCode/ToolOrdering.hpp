@@ -31,6 +31,7 @@ namespace Slic3r {
 
 class Print;
 class PrintObject;
+class SupportLayer;
 class LayerTools;
 namespace CustomGCode { struct Item; }
 class PrintRegion;
@@ -65,6 +66,8 @@ public:
     	this->something_overridable |= out;
     	return out;
     }
+    // True when every line of `eec` lies in `area`, see Layer::purge_area.
+    static bool is_inside_purge_area(const ExtrusionEntityCollection& eec, const ExPolygons& area);
 
     // BBS
     bool is_support_overriddable(const ExtrusionRole role, const PrintObject& object) const;
@@ -81,6 +84,17 @@ public:
     bool is_support_interface_overridden(const PrintObject* object) const {
         return support_intf_map.find(object) != support_intf_map.end();
     }
+
+    // Maelstrom: with no tower the swaps on a layer prime in its support body. This says which lines of which copy went
+    // to which of them, the rest is printed by the nozzle in support_map. Null if no swap took any.
+    using SupportShares = std::map<std::pair<const ExtrusionEntity*, size_t>, int>;
+    const SupportShares* support_shares(const PrintObject* object) const {
+        auto it = m_support_shares.find(object);
+        return it == m_support_shares.end() ? nullptr : &it->second;
+    }
+
+    // The nozzle that goes on printing from the layer below without a change, -1 if there is none.
+    void set_warm_extruder(int extruder) { m_warm_extruder = extruder; }
 
     void set_layer_tools_ptr(const LayerTools* lt) { m_layer_tools = lt; }
 
@@ -103,11 +117,16 @@ private:
     // BBS
     void set_support_extruder_override(const PrintObject* object, size_t copy_id, int extruder, size_t num_of_copies);
     void set_support_interface_extruder_override(const PrintObject* object, size_t copy_id, int extruder, size_t num_of_copies);
+    // Gives the swap to new_extruder lines of thick posts in this copy's support, returns what is left to prime.
+    float take_support_share(const Print& print, const PrintObject* object, const SupportLayer& support_layer, size_t copy, unsigned int old_extruder, unsigned int new_extruder, float volume_to_wipe);
 
     std::map<std::tuple<const ExtrusionEntity*, const PrintObject *>, ExtruderPerCopy> entity_map;  // to keep track of who prints what
     // BBS
     std::map<const PrintObject*, int> support_map;
     std::map<const PrintObject*, int> support_intf_map;
+    std::map<const PrintObject*, SupportShares> m_support_shares;
+    std::map<const PrintObject*, std::vector<std::vector<const ExtrusionEntity*>>> m_support_posts; // only while the layer is being planned
+    int m_warm_extruder = -1;
     bool something_overridable = false;
     bool something_overridden = false;
     const LayerTools* m_layer_tools = nullptr;    // so we know which LayerTools object this belongs to

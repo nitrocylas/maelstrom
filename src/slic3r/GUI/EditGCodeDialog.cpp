@@ -1,4 +1,5 @@
 #include "EditGCodeDialog.hpp"
+#include "slic3r/GUI/Theme.hpp"
 
 #include "slic3r/GUI/GUI_Utils.hpp"
 #include "slic3r/GUI/Gizmos/GLGizmoBase.hpp"
@@ -470,7 +471,7 @@ static void make_bold(wxString& str)
 static void highlight(wxString& str)
 {
 #if defined(SUPPORTS_MARKUP) && !defined(__APPLE__)
-    str = format_wxstr("<span bgcolor=\"#009688\">%1%</span>", str);
+    str = format_wxstr("<span bgcolor=\"" + ::Slic3r::Theme::to_hex(::Slic3r::Theme::from_token(0x009688)) + "\">%1%</span>", str);
 #endif
 }
 

@@ -82,6 +82,17 @@
 #include <set>
 #include "libslic3r/libslic3r.h"
 #include "slic3r/GUI/PrinterWebView.hpp"
+#include "slic3r/GUI/FleetJobs.hpp"
+#include "slic3r/GUI/LayerFix.hpp"
+#include "maelstrom_version.h"
+#include "slic3r/GUI/ModelsPanel.hpp"
+#include "slic3r/GUI/FleetNotifier.hpp"
+#include "slic3r/GUI/FleetPrepareSlots.hpp"
+#include "slic3r/GUI/Mcp/McpHost.hpp"
+#include "slic3r/GUI/Phone/PhoneHost.hpp"
+#include "slic3r/GUI/PrintGuard.hpp"
+#include "slic3r/GUI/Theme.hpp"
+#include "slic3r/Fleet/FleetService.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include <slic3r/plugin/PythonPluginInterface.hpp>
 #include <string>
@@ -425,12 +436,16 @@ std::string VersionInfo::convert_short_version(std::string full_version)
 }
 
 #ifdef _WIN32
+// Our own id. Sharing OrcaSlicer's would point every file type it has registered at this app.
+// Only written when the user ticks the box in Preferences.
+static const wchar_t* const FILE_ASSOCIATION_PROG_ID = L"Maelstrom.Project.1";
+
 bool is_associate_files(std::wstring extend)
 {
     wchar_t app_path[MAX_PATH];
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
-    std::wstring prog_id             = L" Orca.Slicer.1";
+    std::wstring prog_id             = FILE_ASSOCIATION_PROG_ID;
     std::wstring reg_base            = L"Software\\Classes";
     std::wstring reg_extension       = reg_base + L"\\." + extend;
 
@@ -748,7 +763,7 @@ wxString file_wildcards(FileType file_type, const std::string &custom_extension)
     return GUI::format_wxstr("%s (%s)|%s", translated_title, title, mask);
 }
 
-static std::string libslic3r_translate_callback(const char *s) { return wxGetTranslation(wxString(s, wxConvUTF8)).utf8_str().data(); }
+static std::string libslic3r_translate_callback(const char *s) { return Slic3r::GUI::I18N::translate(s).ToUTF8().data(); }
 
 #ifdef WIN32
 static GUID GUID_DEVINTERFACE_HID = { 0x4D1E55B2, 0xF16F, 0x11CF, { 0x88, 0xCB, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30 } };
@@ -1304,6 +1319,14 @@ void GUI_App::shutdown()
     }
 
     if (m_is_recreating_gui) return;
+    // Their threads post to the UI, so they end while there still is one.
+    m_mcp.reset();
+    m_phone_host.reset();
+    m_prepare_slots.reset();
+    m_print_guard.reset();
+    m_fleet_notifier.reset();
+    m_fleet_jobs.reset();
+    m_fleet_service.reset();
     stop_http_server();
     set_closing(true);
     Slic3r::PluginManager::instance().set_shutting_down();
@@ -2817,7 +2840,7 @@ void GUI_App::init_app_config()
     set_log_path_and_level(log_filename, 3);
 #endif
 
-    BOOST_LOG_TRIVIAL(info) << boost::format("gui mode, Current OrcaSlicer Version %1% build %2%") % SoftFever_VERSION % build_commit_label;
+    BOOST_LOG_TRIVIAL(info) << boost::format("gui mode, Current Maelstrom Version %1% (OrcaSlicer %2%) build %3%") % FLEET_APP_VERSION % SoftFever_VERSION % build_commit_label;
 
     //BBS: remove GCodeViewer as seperate APP logic
 	if (!app_config)
@@ -2935,6 +2958,14 @@ bool GUI_App::OnInit()
 
 int GUI_App::OnExit()
 {
+    // Already gone, unless the main window never closed the regular way.
+    m_mcp.reset();
+    m_phone_host.reset();
+    m_prepare_slots.reset();
+    m_print_guard.reset();
+    m_fleet_notifier.reset();
+    m_fleet_jobs.reset();
+    m_fleet_service.reset();
     stop_http_server();
     stop_sync_user_preset();
     if (m_startup_cloud_plugin_fetch_thread.joinable())
@@ -2987,7 +3018,21 @@ int GUI_App::OnExit()
         BOOST_LOG_TRIVIAL(error) << "Failed to clean up encrypt bbl network log file";
     }
 
+    if (m_restart_on_exit) {
+        // With "only one instance" on, the new one would find us still here and close again.
+        m_single_instance_checker.reset();
+        start_new_slicer();
+    }
+
     return wxApp::OnExit();
+}
+
+void GUI_App::restart()
+{
+    m_restart_on_exit = true;
+    // Cancelling the "save changes?" question keeps the app open, and closing it later is then just closing it.
+    if (mainframe == nullptr || !mainframe->Close())
+        m_restart_on_exit = false;
 }
 
 void GUI_App::CleanUp()
@@ -3356,7 +3401,7 @@ bool GUI_App::on_init_inner()
             RichMessageDialog
                 dlg(nullptr,
                     wxString::Format(_L("%s\nDo you want to continue?"), msg),
-                    "OrcaSlicer", wxICON_QUESTION | wxYES_NO);
+                    SLIC3R_APP_NAME, wxICON_QUESTION | wxYES_NO);
             dlg.ShowCheckBox(_L("Remember my choice"));
             if (dlg.ShowModal() != wxID_YES) return false;
 
@@ -3486,8 +3531,7 @@ bool GUI_App::on_init_inner()
             associate_files(L"step");
             associate_files(L"stp");
         }
-        associate_url(L"orcaslicer");
-
+        // orcaslicer:// links are left to an installed OrcaSlicer.
         if (app_config->get("associate_gcode") == "true")
             associate_files(L"gcode");
 #endif // __WXMSW__
@@ -3746,6 +3790,20 @@ bool GUI_App::on_init_inner()
         const auto scrn_txt = _L("Creating main window") + dots;
         scrn->SetText(scrn_txt, 70);
         wxYield();
+    }
+    if (is_editor()) {
+        m_fleet_service = std::make_unique<Fleet::FleetService>((boost::filesystem::path(data_dir()) / "fleet.json").string());
+        m_fleet_service->correct_with(layer_fix(PlatePictureStore(boost::filesystem::path(data_dir()) / "pictures")));
+        if (!m_fleet_service->start(m_fleet_error))
+            BOOST_LOG_TRIVIAL(error) << "Fleet: the saved printers couldn't be read: " << m_fleet_error;
+        m_fleet_jobs = std::make_unique<FleetJobs>(*m_fleet_service, (boost::filesystem::path(data_dir()) / "fleet").string(),
+                                                   (boost::filesystem::path(data_dir()) / "pictures").string());
+        m_fleet_notifier = std::make_unique<FleetNotifier>(*m_fleet_service, *app_config);
+        m_print_guard    = std::make_unique<PrintGuard>(*m_fleet_service, *app_config, *m_fleet_notifier);
+        m_prepare_slots  = std::make_unique<FleetPrepareSlots>(*m_fleet_service);
+        m_phone_host     = std::make_unique<Phone::PhoneHost>(*m_fleet_service, *m_fleet_jobs, *m_fleet_notifier, *app_config, data_dir());
+        if (app_config->get_bool(Mcp::McpHost::SETTING))
+            m_mcp = Mcp::McpHost::start(data_dir());
     }
     BOOST_LOG_TRIVIAL(info) << "create the main window";
     mainframe = new MainFrame();
@@ -4584,19 +4642,19 @@ void GUI_App::init_label_colours()
 {
     bool is_dark_mode = dark_mode();
     m_color_label_modified = is_dark_mode ? wxColour("#F1754E") : wxColour("#F1754E");
-    m_color_label_sys      = is_dark_mode ? wxColour("#B2B3B5") : wxColour("#363636");
+    m_color_label_sys      = is_dark_mode ? Theme::dark_colour(0xB9C9CD) : wxColour("#363636");
 
 #if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
-    m_color_label_default           = is_dark_mode ? wxColour(250, 250, 250) : m_color_label_sys; // wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
+    m_color_label_default           = is_dark_mode ? Theme::dark_colour(0xE8F1F0) : m_color_label_sys; // wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
     m_color_highlight_label_default = is_dark_mode ? wxColour(230, 230, 230): wxSystemSettings::GetColour(/*wxSYS_COLOUR_HIGHLIGHTTEXT*/wxSYS_COLOUR_WINDOWTEXT);
-    m_color_highlight_default       = is_dark_mode ? wxColour("#36363B") : wxColour("#F1F1F1"); // ORCA row highlighting
+    m_color_highlight_default       = is_dark_mode ? Theme::dark_colour(0x1A2B33) : wxColour("#F1F1F1"); // ORCA row highlighting
     m_color_hovered_btn_label       = is_dark_mode ? wxColour(255, 255, 254) : wxColour(0,0,0);
     m_color_default_btn_label       = is_dark_mode ? wxColour(255, 255, 254): wxColour(0,0,0);
-    m_color_selected_btn_bg         = is_dark_mode ? wxColour(84, 84, 91)   : wxColour(206, 206, 206);
+    m_color_selected_btn_bg         = is_dark_mode ? Theme::dark_colour(0x3F5761) : wxColour(206, 206, 206);
 #else
     m_color_label_default = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
 #endif
-    m_color_window_default          = is_dark_mode ? wxColour(43, 43, 43)   : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
+    m_color_window_default          = is_dark_mode ? Theme::dark_colour(0x16242B) : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
     StateColor::SetDarkMode(is_dark_mode);
 }
 
@@ -5014,6 +5072,7 @@ void GUI_App::recreate_GUI(const wxString &msg_name)
 {
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << "recreate_GUI enter";
     m_is_recreating_gui = true;
+    mainframe->keep_project_tabs();
 
     // The palette injects its translated strings once, at creation; drop the cached dialog so the
     // next open rebuilds it in the current locale (and can't outlive the old mainframe).
@@ -5644,10 +5703,33 @@ std::string GUI_App::handle_web_request(std::string cmd)
                 CallAfter([this] { open_mall_page_dialog(); });
             }
             else if (command_str.compare("homepage_newproject") == 0) {
-                this->request_open_project("<new>");
+                if (!plater()->is_background_process_slicing())
+                    CallAfter([this] { mainframe->start_project_from_home(); });
             }
             else if (command_str.compare("homepage_openproject") == 0) {
                 this->request_open_project({});
+            }
+            else if (command_str.compare("homepage_open_tab") == 0) {
+                const std::string tab     = root.get<std::string>("tab", "");
+                const std::string printer = root.get<std::string>("printer", "");
+                if (mainframe != nullptr && !printer.empty())
+                    CallAfter([this, printer] { mainframe->open_device(printer); });
+                else if (mainframe != nullptr && (tab == TAB_ID_FLEET || tab == TAB_ID_MODELS || tab == TAB_ID_PREPARE))
+                    mainframe->request_select_tab(tab);
+            }
+            else if (command_str.compare("home_ready") == 0) {
+                CallAfter([] {
+                    if (WebViewPanel* home = WebViewPanel::if_built())
+                        home->feed().page_ready();
+                });
+            }
+            else if (command_str.compare("home_open_model") == 0) {
+                const std::string link = root.get<std::string>("link", "");
+                CallAfter([this, link] {
+                    mainframe->select_tab(TAB_ID_MODELS);
+                    if (ModelsPanel* models = ModelsPanel::if_built())
+                        models->open_model(link);
+                });
             }
             else if (command_str.compare("homepage_open_cloud") == 0) {
                 this->open_orca_cloud();
@@ -5661,7 +5743,7 @@ std::string GUI_App::handle_web_request(std::string cmd)
             else if (command_str.compare("get_recent_projects") == 0) {
                 if (mainframe) {
                     if (WebViewPanel* home = WebViewPanel::if_built()) {
-                        home->SendRecentList(INT_MAX);
+                        home->SendRecentList();
                     }
                 }
             }
@@ -6623,6 +6705,13 @@ void GUI_App::check_new_version_sf(bool show_tips, int by_user)
     AppConfig* app_config = wxGetApp().app_config;
     bool       check_stable_only = app_config->get_bool("check_stable_update_only");
     auto version_check_url = app_config->version_check_url();
+    // There is no release feed for this app. OrcaSlicer's would offer an OrcaSlicer installer, and asking
+    // it sends an instance id.
+    if (version_check_url.empty()) {
+        if (by_user != 0)
+            show_info(mainframe, _L("Maelstrom does not look for updates online. New versions are installed by hand."), _L("Check for Updates"));
+        return;
+    }
 
     UpdaterQuery query{
         detect_updater_iid(app_config),
@@ -7030,7 +7119,7 @@ std::string GUI_App::format_display_version()
 {
     if (!version_display.empty()) return version_display;
 
-    version_display = SoftFever_VERSION;
+    version_display = FLEET_APP_VERSION;
     return version_display;
 }
 
@@ -8599,7 +8688,7 @@ bool GUI_App::load_language(wxString language, bool initial)
                     // There seems to be a support for that on Windows and OSX, while on Linuxes the code just returns wxLocale::GetSystemLanguage().
                     // The last parameter gets added to the list of detected dictionaries. This is a workaround
                     // for not having the English dictionary. Let's hope wxWidgets of various versions process this call the same way.
-                    wxString best_language = wxTranslations::Get()->GetBestTranslation(SLIC3R_APP_KEY, wxLANGUAGE_ENGLISH);
+                    wxString best_language = wxTranslations::Get()->GetBestTranslation(TRANSLATION_CATALOG, wxLANGUAGE_ENGLISH);
                     if (!best_language.IsEmpty()) {
                         m_language_info_best = wxLocale::FindLanguageInfo(best_language);
                         BOOST_LOG_TRIVIAL(info) << boost::format("Best translation language detected (may be different from user locales): %1%") %
@@ -8782,7 +8871,7 @@ bool GUI_App::load_language(wxString language, bool initial)
     // to load possibly different dictionary, for example, load Czech dictionary for Slovak language.
     wxTranslations::Get()->SetLanguage(language_dict);
     wxTranslations::Get()->AddStdCatalog();
-    m_wxLocale->AddCatalog(SLIC3R_APP_KEY);
+    m_wxLocale->AddCatalog(TRANSLATION_CATALOG);
     m_active_language_code = requested_language_code;
     m_imgui->set_language(into_u8(requested_language_code));
 
@@ -9233,7 +9322,6 @@ void GUI_App::open_preferences(PreferencesTab tab, const std::string& highlight_
                     associate_files(L"step");
                     associate_files(L"stp");
                 }
-                associate_url(L"orcaslicer");
             }
             else {
                 if (app_config->get("associate_gcode") == "true")
@@ -9358,6 +9446,15 @@ bool GUI_App::check_and_save_current_preset_changes(const wxString& caption, con
     return true;
 }
 
+void GUI_App::discard_current_preset_changes()
+{
+    const PrinterTechnology printer_technology = preset_bundle->printers.get_edited_preset().printer_technology();
+    for (Tab* tab : tabs_list)
+        if (tab->supports_printer_technology(printer_technology) && tab->current_preset_is_dirty())
+            tab->m_presets->discard_current_changes();
+    load_current_presets(false);
+}
+
 void GUI_App::apply_keeped_preset_modifications()
 {
     PrinterTechnology printer_technology = preset_bundle->printers.get_edited_preset().printer_technology();
@@ -9466,6 +9563,11 @@ bool GUI_App::check_print_host_queue()
     std::vector<std::pair<std::string, std::string>> jobs;
     // Get ongoing jobs from dialog
     mainframe->m_printhost_queue_dlg->get_active_jobs(jobs);
+    const bool is_uploading = !jobs.empty();
+    if (m_fleet_jobs != nullptr) {
+        const auto fleet_jobs = m_fleet_jobs->running();
+        jobs.insert(jobs.end(), fleet_jobs.begin(), fleet_jobs.end());
+    }
     if (jobs.empty())
         return true;
     // Show dialog
@@ -9474,17 +9576,20 @@ bool GUI_App::check_print_host_queue()
         job_string += format_wxstr("   %1% : %2% \n", job.first, job.second);
     }
     wxString message;
-    message += _(L("The uploads are still ongoing")) + ":\n\n" + job_string +"\n" + _(L("Stop them and continue anyway?"));
+    message += _(L("These jobs aren't finished yet")) + ":\n\n" + job_string +"\n" + _(L("Stop them and continue anyway?"));
     //wxMessageDialog dialog(mainframe,
     MessageDialog dialog(mainframe,
         message,
-        wxString(SLIC3R_APP_NAME) + " - " + _(L("Ongoing uploads")),
+        wxString(SLIC3R_APP_NAME) + " - " + _(L("Unfinished jobs")),
         wxICON_QUESTION | wxYES_NO | wxNO_DEFAULT);
     if (dialog.ShowModal() == wxID_YES)
         return true;
 
     // TODO: If already shown, bring forward
-    mainframe->m_printhost_queue_dlg->Show();
+    if (is_uploading)
+        mainframe->m_printhost_queue_dlg->Show();
+    else
+        mainframe->select_tab(TAB_ID_FLEET);
     return false;
 }
 
@@ -10124,6 +10229,8 @@ void GUI_App::gcode_thumbnails_debug()
 void GUI_App::window_pos_save(wxTopLevelWindow* window, const std::string &name)
 {
     if (name.empty()) { return; }
+    // Minimised it sits at -32000 and is tiny, so closed like that the app would come back tiny.
+    if (window->IsIconized()) { return; }
     const auto config_key = (boost::format("window_%1%") % name).str();
 
     WindowMetrics metrics = WindowMetrics::from_window(window);
@@ -10369,8 +10476,8 @@ void GUI_App::associate_files(std::wstring extend)
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
     std::wstring prog_path = L"\"" + std::wstring(app_path) + L"\"";
-    std::wstring prog_id = L" Orca.Slicer.1";
-    std::wstring prog_desc = L"OrcaSlicer";
+    std::wstring prog_id = FILE_ASSOCIATION_PROG_ID;
+    std::wstring prog_desc = L"Maelstrom";
     std::wstring prog_command = prog_path + L" \"%1\"";
     std::wstring reg_base = L"Software\\Classes";
     std::wstring reg_extension = reg_base + L"\\." + extend;
@@ -10396,8 +10503,8 @@ void GUI_App::disassociate_files(std::wstring extend)
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
     std::wstring prog_path = L"\"" + std::wstring(app_path) + L"\"";
-    std::wstring prog_id = L" Orca.Slicer.1";
-    std::wstring prog_desc = L"OrcaSlicer";
+    std::wstring prog_id = FILE_ASSOCIATION_PROG_ID;
+    std::wstring prog_desc = L"Maelstrom";
     std::wstring prog_command = prog_path + L" \"%1\"";
     std::wstring reg_base = L"Software\\Classes";
     std::wstring reg_extension = reg_base + L"\\." + extend;

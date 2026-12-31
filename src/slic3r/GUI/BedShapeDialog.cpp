@@ -368,7 +368,7 @@ wxPanel* BedShapePanel::init_texture_panel()
                 wxStaticText* lbl = dynamic_cast<wxStaticText*>(e.GetEventObject());
                 if (lbl != nullptr) {
                     bool exists = (m_custom_texture == NONE) || boost::filesystem::exists(m_custom_texture);
-                    lbl->SetForegroundColour(exists ? wxGetApp().get_label_clr_default() : wxColour("#E14747")); // ORCA
+                    lbl->SetForegroundColour(exists ? wxGetApp().get_label_clr_default() : wxColour("#D01B1B")); // ORCA
 
                     wxString tooltip_text = "";
                     if (m_custom_texture != NONE) {
@@ -446,7 +446,7 @@ wxPanel* BedShapePanel::init_model_panel()
                 wxStaticText* lbl = dynamic_cast<wxStaticText*>(e.GetEventObject());
                 if (lbl != nullptr) {
                     bool exists = (m_custom_model == NONE) || boost::filesystem::exists(m_custom_model);
-                    lbl->SetForegroundColour(exists ? wxGetApp().get_label_clr_default() : wxColour("#E14747")); // ORCA
+                    lbl->SetForegroundColour(exists ? wxGetApp().get_label_clr_default() : wxColour("#D01B1B")); // ORCA
 
                     wxString tooltip_text = "";
                     if (m_custom_model != NONE) {

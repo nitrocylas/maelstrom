@@ -21,6 +21,7 @@
 #include "PrintBase.hpp"
 #include "PrintConfig.hpp"
 #include "SLA/IndexedMesh.hpp"
+#include "Support/SlenderBranches.hpp"
 #include "Support/SupportMaterial.hpp"
 #include "Support/SupportCommon.hpp"
 #include "Support/SupportSpotsGenerator.hpp"
@@ -170,6 +171,25 @@ PrintObject::~PrintObject()
     if (m_shared_regions && -- m_shared_regions->m_ref_cnt == 0) delete m_shared_regions;
     clear_layers();
     clear_support_layers();
+    clear_supports_set_aside();
+}
+
+bool PrintObject::trees_may_reach_bed_edge() const
+{
+    if (!this->has_support_material() || !is_tree(m_config.support_type.value))
+        return false;
+    // Branches lean out by their angle from the top of the part down. The rest is for their width and wider feet.
+    static constexpr double STEEPEST_LEAN = 85.; // degrees
+    static constexpr double FEET          = 10.; // mm
+    const double lean  = std::min(STEEPEST_LEAN, std::max(m_config.tree_support_branch_angle.value, m_config.tree_support_branch_angle_organic.value));
+    const double reach = unscaled(m_size.z()) * std::tan(Geometry::deg2rad(lean)) + FEET + m_config.raft_first_layer_expansion.value;
+    const Point  half(m_size.x() / 2 + scaled<coord_t>(reach), m_size.y() / 2 + scaled<coord_t>(reach));
+
+    Polygon bed = get_bed_shape_with_excluded_area(m_print->config());
+    bed.translate(Point::new_scale(m_print->get_plate_origin().x(), m_print->get_plate_origin().y()));
+    return std::any_of(m_instances.begin(), m_instances.end(), [&bed, &half](const PrintInstance &instance) {
+        return !diff(Polygons{ BoundingBox(instance.shift - half, instance.shift + half).polygon() }, Polygons{ bed }).empty();
+    });
 }
 
 PrintBase::ApplyStatus PrintObject::set_instances(PrintInstances &&instances)
@@ -187,9 +207,13 @@ PrintBase::ApplyStatus PrintObject::set_instances(PrintInstances &&instances)
         if (m_print->invalidate_steps({ psSkirtBrim, psGCodeExport }) ||
             (! equal_length && m_print->invalidate_step(psWipeTower)))
             status = PrintBase::APPLY_STATUS_INVALIDATED;
+        const bool reached_edge = this->trees_may_reach_bed_edge();
         m_instances = std::move(instances);
 	    for (PrintInstance &i : m_instances)
 	    	i.print_object = this;
+        // Old trees would hang over the edge the part was moved to, or miss what the edge it left had cut off.
+        if ((reached_edge || this->trees_may_reach_bed_edge()) && this->invalidate_step(posSupportMaterial))
+            status = PrintBase::APPLY_STATUS_INVALIDATED;
     }
     return status;
 }
@@ -417,9 +441,15 @@ std::vector<std::set<int>> PrintObject::detect_extruder_geometric_unprintables()
 
     // transform the unprintable areas to obj coord is cheaper than thransform obj into world coord
     for (auto& polys : unprintable_area_in_obj_coord) {
-        for (auto& poly : polys) {
-            poly.translate(-m_instances.front().shift_without_plate_offset());
+        // One nozzle prints a filament on every copy, so all of them have to be within its reach.
+        Polygons for_all_copies;
+        for (const PrintInstance& instance : m_instances) {
+            Polygons for_copy = polys;
+            for (Polygon& poly : for_copy)
+                poly.translate(-instance.shift_without_plate_offset());
+            append(for_all_copies, std::move(for_copy));
         }
+        polys = m_instances.size() > 1 ? union_(for_all_copies) : std::move(for_all_copies);
         unprintable_area_bbox.emplace_back(get_extents(polys));
     }
 
@@ -959,10 +989,13 @@ void PrintObject::detect_overhangs_for_lift()
     }
 }
 
-void PrintObject::generate_support_material(bool with_belt_brim)
+void PrintObject::generate_support_material(bool finish)
 {
     if (this->set_started(posSupportMaterial)) {
         this->clear_support_layers();
+        this->clear_supports_set_aside();
+        m_support_keep_out.clear();
+        m_support_arrangement.reset();
 
         if(!has_support() && !m_print->get_no_check_flag()) {
             // BBS: pop a warning if objects have significant amount of overhangs but support material is not enabled
@@ -1010,10 +1043,53 @@ void PrintObject::generate_support_material(bool with_belt_brim)
         // ahead of psSkirtBrim.  The brim options already invalidate
         // posSupportMaterial, so this needs no extra invalidation edges.
         m_belt_brim_pending = true;
-        if (with_belt_brim)
+        if (finish) {
             this->generate_belt_brim();
-        this->set_done(posSupportMaterial);
+            this->set_done(posSupportMaterial);
+        }
     }
+}
+
+void PrintObject::finish_support_material()
+{
+    this->clear_supports_set_aside();
+    if (! this->is_step_started_unguarded(posSupportMaterial))
+        return;
+    // The belt folds the place of a branch into its layers, so there it cannot be followed from the bed up.
+    if (! m_print->config().belt_printer.value)
+        if (const std::optional<SlenderBranch> branch = find_slender_branch(*this))
+            this->active_step_add_warning(PrintStateBase::WarningLevel::NON_CRITICAL,
+                Slic3r::format(L("A support branch of %1% stands %2% mm tall on its own and is only %3% mm thick. It can break off "
+                                 "while printing. Use a larger branch diameter."),
+                    this->model_object()->name, std::round(branch->height), std::round(10. * branch->width) / 10.));
+    this->set_done(posSupportMaterial);
+}
+
+void PrintObject::make_supports_beside_neighbours(Polygons keep_out)
+{
+    // The ones from an earlier try are of no use any more.
+    if (m_supports_set_aside.empty())
+        m_supports_set_aside.swap(m_support_layers);
+    m_support_keep_out = std::move(keep_out);
+    this->_generate_support_material();
+    this->clear_tree_support_preview_cache();
+    m_print->throw_if_canceled();
+}
+
+void PrintObject::restore_supports()
+{
+    if (m_supports_set_aside.empty())
+        return;
+    m_support_layers.swap(m_supports_set_aside);
+    this->clear_supports_set_aside();
+    m_support_keep_out.clear();
+}
+
+void PrintObject::clear_supports_set_aside()
+{
+    for (SupportLayer *layer : m_supports_set_aside)
+        delete layer;
+    m_supports_set_aside.clear();
 }
 
 void PrintObject::generate_belt_brim()
@@ -1854,11 +1930,20 @@ bool PrintObject::invalidate_state_by_config_options(
             invalidated |= m_print->invalidate_step(psGCodeExport);
         } else if (
                opt_key == "flush_into_infill"
+            || opt_key == "flush_into_infill_depth"
+            || opt_key == "purge_zone"
             || opt_key == "flush_into_objects"
             || opt_key == "flush_into_support"
             || opt_key == "belt_purge_tower_object") {
             invalidated |= m_print->invalidate_step(psWipeTower);
             invalidated |= m_print->invalidate_step(psGCodeExport);
+            // Maelstrom: infill already cut at the old purge depth would be cut again at the new one, into ever
+            // smaller pieces; make it again whole instead.
+            if (m_print->infill_cut_for_purge() && (opt_key == "flush_into_infill" || opt_key == "flush_into_infill_depth" || opt_key == "purge_zone"))
+                invalidated |= this->invalidate_step(posInfill);
+            // The support body is cut for it as well.
+            if (m_print->support_cut_for_purge() && opt_key == "flush_into_support")
+                invalidated |= this->invalidate_step(posSupportMaterial);
         } else {
             // for legacy, if we can't handle this option let's invalidate all steps
             this->invalidate_all_steps();

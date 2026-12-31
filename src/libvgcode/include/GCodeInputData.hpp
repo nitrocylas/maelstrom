@@ -5,6 +5,7 @@
 #ifndef VGCODE_GCODEINPUTDATA_HPP
 #define VGCODE_GCODEINPUTDATA_HPP
 
+#include "MoveSettings.hpp"
 #include "PathVertex.hpp"
 #include <vector>
 #include "Types.hpp"
@@ -23,6 +24,10 @@ struct GCodeInputData
     // See: PathVertex
     //
     std::vector<PathVertex> vertices;
+    //
+    // The settings the vertices refer to by number
+    //
+    MoveSettingsList move_settings;
     //
     // Palette for extruders colors
     //

@@ -906,6 +906,31 @@ void split_solid_surface(size_t layer_id, const SurfaceFill &fill, ExPolygons &n
 #endif
 }
 
+// Concentric lines run along a narrow strip. Over sparse infill most of their length hangs, and on a 4 mm wall with two
+// loops they came loose and were dragged through the walls. Such strips go back to the normal lines, which cross the
+// gap and hold on to the walls on both sides.
+static void keep_crossing_lines_over_sparse(const Layer &layer, const SurfaceFill &fill, ExPolygons &normal_infill, ExPolygons &narrow_infill)
+{
+    if (narrow_infill.empty() || layer.lower_layer == nullptr)
+        return;
+
+    ExPolygons sparse_below;
+    for (const LayerRegion *region : layer.lower_layer->regions())
+        if (region->region().config().sparse_infill_density.value < 100)
+            for (const Surface &surface : region->fill_surfaces.surfaces)
+                if (surface.surface_type == stInternal)
+                    sparse_below.emplace_back(surface.expolygon);
+    if (sparse_below.empty())
+        return;
+
+    // Less than one line wide over sparse infill is carried by the lines next to it.
+    const float half_line = 0.5f * scaled<float>(fill.params.spacing);
+    const auto  hangs     = [&](const ExPolygon &strip) { return !opening_ex(intersection_ex(ExPolygons{strip}, sparse_below), half_line).empty(); };
+    const auto  first_hanging = std::stable_partition(narrow_infill.begin(), narrow_infill.end(), [&](const ExPolygon &strip) { return !hangs(strip); });
+    normal_infill.insert(normal_infill.end(), std::make_move_iterator(first_hanging), std::make_move_iterator(narrow_infill.end()));
+    narrow_infill.erase(first_hanging, narrow_infill.end());
+}
+
 std::vector<SurfaceFill> group_fills(const Layer &layer, LockRegionParam &lock_param)
 {
 	std::vector<SurfaceFill> surface_fills;
@@ -1273,6 +1298,7 @@ std::vector<SurfaceFill> group_fills(const Layer &layer, LockRegionParam &lock_p
 			ExPolygons normal_infill;
             ExPolygons narrow_infill;
             split_solid_surface(layer.id(), surface_fills[i], normal_infill, narrow_infill);
+            keep_crossing_lines_over_sparse(layer, surface_fills[i], normal_infill, narrow_infill);
 
 			if (narrow_infill.empty()) {
 				// BBS: has no narrow expolygon
@@ -1588,6 +1614,7 @@ Polylines Layer::generate_sparse_infill_polylines_for_anchoring(const FillAdapti
         case ipTriangles:
         case ipStars:
         case ipCubic:
+        case ipMaelstrom:
         case ipLine:
         case ipConcentric:
         case ipSpiralInset:

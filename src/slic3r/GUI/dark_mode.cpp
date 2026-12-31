@@ -1,5 +1,6 @@
 // For compilers that support precompilation, includes "wx.h".
 #include "wx/wxprec.h"
+#include "slic3r/GUI/Theme.hpp"
 
 #include "wx/settings.h"
 #include "wx/font.h"
@@ -74,17 +75,17 @@ namespace NppDarkMode
 
 	COLORREF GetBackgroundColor()
 	{
-		return IsEnabled() ? RGB(0x2B, 0x2B, 0x2B) : wxSystemSettings::GetColour(wxSYS_COLOUR_MENUBAR).GetRGB();
+		return IsEnabled() ? ::Slic3r::Theme::to_abgr(::Slic3r::Theme::neutral(0x16242B), 0) : wxSystemSettings::GetColour(wxSYS_COLOUR_MENUBAR).GetRGB();
 	}
 
 	COLORREF GetSofterBackgroundColor()
 	{
-		return IsEnabled() ? RGB(0x40, 0x40, 0x40) : RGB(0xD9, 0xD9, 0xD9); //RGB(0x78, 0x78, 0x78);
+		return IsEnabled() ? ::Slic3r::Theme::to_abgr(::Slic3r::Theme::neutral(0x263A43), 0) : RGB(0xD9, 0xD9, 0xD9); //RGB(0x78, 0x78, 0x78);
 	}
 
 	COLORREF GetTextColor()
 	{
-		return IsEnabled() ? RGB(0xF0, 0xF0, 0xF0) : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT).GetRGB();
+		return IsEnabled() ? ::Slic3r::Theme::to_abgr(::Slic3r::Theme::neutral(0xE8F1F0), 0) : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT).GetRGB();
 	}
 
 	COLORREF GetHotTextColor()
@@ -94,7 +95,7 @@ namespace NppDarkMode
 
 	COLORREF GetSofterTextColor()
 	{
-		return IsEnabled() ? RGB(0xF0, 0xF0, 0xF0) : RGB(0x64, 0x64, 0x64);
+		return IsEnabled() ? ::Slic3r::Theme::to_abgr(::Slic3r::Theme::neutral(0xE8F1F0), 0) : RGB(0x64, 0x64, 0x64);
 	}
 
 	COLORREF GetDarkerTextColor()

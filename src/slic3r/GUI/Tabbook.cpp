@@ -1,4 +1,5 @@
 #include "Tabbook.hpp"
+#include "slic3r/GUI/Theme.hpp"
 
 //#ifdef _WIN32
 
@@ -8,11 +9,13 @@
 
 //BBS set font size
 #include "Widgets/Label.hpp"
+#include "Widgets/StateColor.hpp"
 
 #include <wx/bookctrl.h>
 #include <cmath>
 #include <cstddef>
 #include <algorithm>
+#include <utility>
 #include <wx/button.h>
 #include <wx/event.h>
 #include <wx/colour.h>
@@ -24,7 +27,7 @@
 wxDEFINE_EVENT(wxCUSTOMEVT_TABBOOK_SEL_CHANGED, wxCommandEvent);
 
 const static wxColour TAB_BUTTON_BG  = wxColour("#FEFFFF");
-const static wxColour TAB_BUTTON_SEL = wxColour("#BFE1DE"); // ORCA
+const static wxColour TAB_BUTTON_SEL = ::Slic3r::Theme::colour(0xBFE1DE); // ORCA
 
 static const wxFont& TAB_BUTTON_FONT     = Label::Body_14;
 static const wxFont& TAB_BUTTON_FONT_SEL = Label::Head_14;
@@ -33,6 +36,14 @@ static const wxFont& TAB_BUTTON_FONT_SEL = Label::Head_14;
 static const int BUTTON_DEF_HEIGHT = 46;
 static const int BUTTON_DEF_WIDTH  = 220;
 
+static StateColor unselected_tab_colour()
+{
+    StateColor colour(std::make_pair(wxColour("#E8E8E8"), (int) StateColor::Hovered),
+                      std::make_pair(TAB_BUTTON_BG, (int) StateColor::Normal));
+    // A clicked tab keeps the focus and would look hovered for good.
+    colour.setTakeFocusedAsHovered(false);
+    return colour;
+}
 
 TabButtonsListCtrl::TabButtonsListCtrl(wxWindow *parent, wxBoxSizer *side_tools) :
     wxControl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxTAB_TRAVERSAL)
@@ -113,7 +124,7 @@ void TabButtonsListCtrl::SetSelection(int sel)
     if (m_selection == sel)
         return;
     if (m_selection >= 0) {
-        m_pageButtons[m_selection]->SetBackgroundColor(TAB_BUTTON_BG);
+        m_pageButtons[m_selection]->SetBackgroundColor(unselected_tab_colour());
         m_pageButtons[m_selection]->SetFont(TAB_BUTTON_FONT);
     }
     m_selection = sel;
@@ -141,7 +152,7 @@ bool TabButtonsListCtrl::InsertPage(size_t n, const wxString &text, bool bSelect
     int em = em_unit(this);
     btn->SetMinSize({BUTTON_DEF_WIDTH * em / 10, BUTTON_DEF_HEIGHT * em / 10});
 
-    btn->SetBackgroundColor(TAB_BUTTON_BG);
+    btn->SetBackgroundColor(unselected_tab_colour());
     btn->SetTextColor(*wxBLACK);
     btn->Bind(wxEVT_BUTTON, [this, btn](wxCommandEvent& event) {
         if (auto it = std::find(m_pageButtons.begin(), m_pageButtons.end(), btn); it != m_pageButtons.end()) {

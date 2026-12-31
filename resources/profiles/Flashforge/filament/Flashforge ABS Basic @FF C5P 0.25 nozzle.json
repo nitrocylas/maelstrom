@@ -1,0 +1,51 @@
+{
+	"type": "filament",
+	"name": "Flashforge ABS Basic @FF C5P 0.25 nozzle",
+	"inherits": "Flashforge ABS Basic @FF C5P",
+	"from": "system",
+	"setting_id": "wkQW2V2ZGgPSXY2r",
+	"instantiation": "true",
+	"eng_plate_temp": [
+		"105"
+	],
+	"eng_plate_temp_initial_layer": [
+		"105"
+	],
+	"filament_flow_ratio": [
+		"1"
+	],
+	"filament_max_volumetric_speed": [
+		"2"
+	],
+	"filament_settings_id": [
+		"Flashforge ABS Basic @FF C5P 0.25 nozzle"
+	],
+	"hot_plate_temp": [
+		"105"
+	],
+	"hot_plate_temp_initial_layer": [
+		"105"
+	],
+	"nozzle_temperature": [
+		"260"
+	],
+	"textured_plate_temp": [
+		"105"
+	],
+	"textured_plate_temp_initial_layer": [
+		"105"
+	],
+	"compatible_printers_condition": "not ((printer_model == \"Flashforge Creator 5\" or printer_model == \"Flashforge Creator 5 Pro\") and printer_variant == \"0.25\")",
+	"filament_adhesiveness_category": [
+		"200"
+	],
+	"pressure_advance": [
+		"0.1"
+	],
+	"support_material_interface_fan_speed": [
+		"-1"
+	],
+	"compatible_printers": [
+		"Flashforge Creator 5 Pro 0.25 nozzle"
+	]
+}

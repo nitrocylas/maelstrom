@@ -1,0 +1,66 @@
+{
+	"type": "filament",
+	"name": "Flashforge HIPS @FF C5P 0.25 nozzle",
+	"inherits": "Flashforge HIPS @FF C5P",
+	"from": "system",
+	"setting_id": "ctg809VfHeOzMLOz",
+	"instantiation": "true",
+	"eng_plate_temp": [
+		"105"
+	],
+	"eng_plate_temp_initial_layer": [
+		"105"
+	],
+	"fan_max_speed": [
+		"40"
+	],
+	"fan_min_speed": [
+		"10"
+	],
+	"filament_flow_ratio": [
+		"1"
+	],
+	"filament_max_volumetric_speed": [
+		"2"
+	],
+	"filament_settings_id": [
+		"Flashforge HIPS @FF C5P 0.25 nozzle"
+	],
+	"hot_plate_temp": [
+		"105"
+	],
+	"hot_plate_temp_initial_layer": [
+		"105"
+	],
+	"nozzle_temperature": [
+		"260"
+	],
+	"slow_down_min_speed": [
+		"15"
+	],
+	"textured_plate_temp": [
+		"105"
+	],
+	"textured_plate_temp_initial_layer": [
+		"105"
+	],
+	"compatible_printers_condition": "not ((printer_model == \"Flashforge Creator 5\" or printer_model == \"Flashforge Creator 5 Pro\") and printer_variant == \"0.25\")",
+	"activate_chamber_temp_control": [
+		"1"
+	],
+	"chamber_temperature": [
+		"65"
+	],
+	"filament_adhesiveness_category": [
+		"798"
+	],
+	"pressure_advance": [
+		"0.1"
+	],
+	"support_material_interface_fan_speed": [
+		"-1"
+	],
+	"compatible_printers": [
+		"Flashforge Creator 5 Pro 0.25 nozzle"
+	]
+}

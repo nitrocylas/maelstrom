@@ -1,6 +1,7 @@
 #ifndef slic3r_Color_hpp_
 #define slic3r_Color_hpp_
 
+#include "Theme.hpp"
 #include <vector>
 #include <string>
 #include <array>
@@ -68,7 +69,9 @@ public:
 	static const ColorRGB REDISH()      { return { 1.0f, 0.5f, 0.5f }; }
 	static const ColorRGB YELLOW()      { return { 1.0f, 1.0f, 0.0f }; }
 	static const ColorRGB WHITE()       { return { 1.0f, 1.0f, 1.0f }; }
-    static const ColorRGB ORCA()		{ return {0.0f, 150.f / 255.0f, 136.0f / 255}; }
+    // The accent of the current theme
+    static const ColorRGB ORCA()		{ return from_rgb(Theme::accent(Theme::active())); }
+    static const ColorRGB from_rgb(Theme::Rgb rgb) { return { ((rgb >> 16) & 0xFF) / 255.f, ((rgb >> 8) & 0xFF) / 255.f, (rgb & 0xFF) / 255.f }; }
 	static const ColorRGB WARNING()     { return {241.0f / 255, 117.f / 255.0f, 78.0f / 255}; }
 
 	static const ColorRGB X()           { return { 255 / 255.f, 60  / 255.f, 91  / 255.f};}
@@ -140,7 +143,8 @@ public:
 	static const ColorRGBA REDISH()      { return { 1.0f, 0.5f, 0.5f, 1.0f }; }
 	static const ColorRGBA YELLOW()      { return { 1.0f, 1.0f, 0.0f, 1.0f }; }
 	static const ColorRGBA WHITE()       { return { 1.0f, 1.0f, 1.0f, 1.0f }; }
-    static const ColorRGBA ORCA()        { return {0.0f, 150.f / 255.0f, 136.0f / 255, 1.0f}; }
+    static const ColorRGBA ORCA()        { return from_rgb(Theme::accent(Theme::active())); }
+    static const ColorRGBA from_rgb(Theme::Rgb rgb) { const ColorRGB c = ColorRGB::from_rgb(rgb); return { c.r(), c.g(), c.b(), 1.0f }; }
 
 	static const ColorRGBA X()           { return { ColorRGB::X().r(), ColorRGB::X().g(), ColorRGB::X().b(), 1.f };}
 	static const ColorRGBA Y()           { return { ColorRGB::Y().r(), ColorRGB::Y().g(), ColorRGB::Y().b(), 1.f };}

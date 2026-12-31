@@ -1,0 +1,78 @@
+{
+	"type": "filament",
+	"name": "Generic HS PETG @FF C5 0.25 nozzle",
+	"inherits": "Generic HS PETG @FF C5",
+	"from": "system",
+	"setting_id": "EJflHlpWTZT7T4wm",
+	"filament_id": "OFTE2HoX",
+	"instantiation": "true",
+	"close_fan_the_first_x_layers": [
+		"2"
+	],
+	"cool_plate_temp": [
+		"0"
+	],
+	"cool_plate_temp_initial_layer": [
+		"0"
+	],
+	"eng_plate_temp": [
+		"70"
+	],
+	"eng_plate_temp_initial_layer": [
+		"70"
+	],
+	"fan_max_speed": [
+		"70"
+	],
+	"fan_min_speed": [
+		"70"
+	],
+	"filament_flow_ratio": [
+		"0.98"
+	],
+	"filament_max_volumetric_speed": [
+		"2"
+	],
+	"filament_settings_id": [
+		"Generic HS PETG @FF C5 0.25 nozzle"
+	],
+	"hot_plate_temp": [
+		"70"
+	],
+	"hot_plate_temp_initial_layer": [
+		"70"
+	],
+	"supertack_plate_temp": [
+		"0"
+	],
+	"supertack_plate_temp_initial_layer": [
+		"0"
+	],
+	"slow_down_min_speed": [
+		"15"
+	],
+	"textured_plate_temp": [
+		"70"
+	],
+	"textured_plate_temp_initial_layer": [
+		"70"
+	],
+	"pressure_advance": [
+		"0.1"
+	],
+	"additional_cooling_fan_speed": [
+		"0"
+	],
+	"support_material_interface_fan_speed": [
+		"-1"
+	],
+	"textured_cool_plate_temp": [
+		"0"
+	],
+	"textured_cool_plate_temp_initial_layer": [
+		"0"
+	],
+	"compatible_printers": [
+		"Flashforge Creator 5 0.25 nozzle"
+	]
+}

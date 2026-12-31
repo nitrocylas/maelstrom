@@ -81,6 +81,7 @@ class IPrinterAgent;
 class TaskManager;
 class GLShaderProgram;
 class PrintHostJobQueue;
+namespace Fleet { class FleetService; }
 
 // Same typedef as in bambu_networking.hpp, so this header need not include it.
 typedef std::function<bool()> WasCancelledFn;
@@ -100,6 +101,12 @@ class ObjectLayers;
 class Plater;
 class ParamsPanel;
 class NotificationManager;
+class FleetJobs;
+class FleetNotifier;
+class PrintGuard;
+class FleetPrepareSlots;
+namespace Mcp { class McpHost; }
+namespace Phone { class PhoneHost; }
 class Downloader;
 struct GUI_InitParams;
 class ParamsDialog;
@@ -325,6 +332,18 @@ private:
 
     std::unique_ptr<Downloader> m_downloader;
 
+    // Here and not in the Fleet tab: a language switch rebuilds every window, and the printers
+    // and the jobs on their way to them have to live through that.
+    std::unique_ptr<Fleet::FleetService> m_fleet_service;
+    std::unique_ptr<FleetJobs>           m_fleet_jobs; // uses the service, so it goes first
+    std::unique_ptr<FleetNotifier>       m_fleet_notifier; // the same
+    std::unique_ptr<PrintGuard>          m_print_guard;    // uses both
+    std::unique_ptr<Phone::PhoneHost>    m_phone_host;     // his phone, uses all of the above
+    std::unique_ptr<FleetPrepareSlots>   m_prepare_slots;  // shows a Fleet printer's spools in Prepare
+    std::unique_ptr<Mcp::McpHost>        m_mcp;            // AI apps on this PC, uses all of the above
+    bool m_restart_on_exit{ false };
+    std::string                          m_fleet_error;
+
     //BBS
     std::atomic<bool> m_is_closing {false};
     Slic3r::DeviceManager* m_device_manager { nullptr };
@@ -411,6 +430,15 @@ public:
     void show_message_box(std::string msg) { wxMessageBox(msg); }
     EAppMode get_app_mode() const { return m_app_mode; }
     Slic3r::DeviceManager* getDeviceManager() { return m_device_manager; }
+    // Null before startup got that far, in the G-code viewer, and while the app closes.
+    Fleet::FleetService* fleet_service() { return m_fleet_service.get(); }
+    FleetJobs*           fleet_jobs() { return m_fleet_jobs.get(); }
+    FleetNotifier*       fleet_notifier() { return m_fleet_notifier.get(); }
+    PrintGuard*          print_guard() { return m_print_guard.get(); }
+    Phone::PhoneHost*    phone_host() { return m_phone_host.get(); }
+    FleetPrepareSlots*   prepare_slots() { return m_prepare_slots.get(); }
+    // Why the saved printers couldn't be read, empty when they could.
+    const std::string&   fleet_error() const { return m_fleet_error; }
     bool                   is_blocking_printing(MachineObject *obj_ = nullptr);
     bool                   is_blocking_printing(MachineObject *obj_, const std::string& source_model);
     Slic3r::TaskManager*   getTaskManager() { return m_task_manager; }
@@ -502,6 +530,8 @@ public:
     void            UpdateDarkUI(wxWindow *window, bool highlited = false, bool just_font = false);
     void            UpdateDarkUIWin(wxWindow* win);
     void            Update_dark_mode_flag();
+    // Closes the main window, asking about unsaved work as always, and starts the app again.
+    void            restart();
     // update color mode for whole dialog including all children
     void            UpdateDlgDarkUI(wxDialog* dlg);
     void            UpdateFrameDarkUI(wxFrame* dlg);
@@ -703,6 +733,7 @@ public:
     void            update_saved_preset_from_current_preset();
     std::vector<std::pair<unsigned int, std::string>> get_selected_presets() const;
     bool            check_and_save_current_preset_changes(const wxString& caption, const wxString& header, bool remember_choice = true, bool use_dont_save_insted_of_discard = false);
+    void            discard_current_preset_changes(); // without asking, for when they are kept elsewhere
     void            apply_keeped_preset_modifications();
     bool            check_and_keep_current_preset_changes(const wxString& caption, const wxString& header, int action_buttons, bool* postponed_apply_of_keeped_changes = nullptr);
     bool            can_load_project();

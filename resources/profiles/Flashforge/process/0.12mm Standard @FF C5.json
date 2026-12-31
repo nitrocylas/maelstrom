@@ -27,8 +27,8 @@
 	"ooze_prevention": "1",
 	"overhang_1_4_speed": "50",
 	"preheat_time": "20",
-	"prime_tower_brim_width": "5",
-	"prime_tower_width": "25",
+	"prime_tower_brim_width": "8",
+	"prime_tower_width": "35",
 	"prime_volume": "30",
 	"print_settings_id": "0.12mm Standard @FF C5",
 	"seam_gap": "15%",
@@ -46,5 +46,6 @@
 	"wipe_tower_extra_flow": "105%",
 	"wipe_tower_extra_rib_length": "10",
 	"wipe_tower_extra_spacing": "110%",
-	"wipe_tower_wall_type": "cone"
+	"wipe_tower_wall_type": "rib",
+	"prime_tower_skip_points": "0"
 }

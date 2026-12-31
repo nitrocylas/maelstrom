@@ -102,6 +102,8 @@
 #include "MultiChoiceDialog.hpp"
 #include "MsgDialog.hpp"
 #include "Notebook.hpp"
+#include "NozzleValues.hpp"
+#include "ProjectFilaments.hpp"
 
 #include "Widgets/ComboBox.hpp"
 #include "Widgets/Label.hpp"
@@ -970,9 +972,7 @@ void Tab::update_label_colours()
                 page->m_is_modified_values ? &m_modified_label_clr :
                 (m_type < Preset::TYPE_COUNT ? &m_default_text_clr : &m_modified_label_clr);
 
-            m_tabctrl->SetItemTextColour(cur_item, clr == &m_modified_label_clr ? *clr : StateColor(
-                        std::make_pair(0x6B6B6C, (int) StateColor::NotChecked),
-                        std::make_pair(*clr, (int) StateColor::Normal)));
+            m_tabctrl->SetItemTextColour(cur_item, clr == &m_modified_label_clr ? StateColor(*clr) : TabCtrl::ItemTextColour(*clr));
             break;
         }
         cur_item = m_tabctrl->GetNextVisible(cur_item);
@@ -1495,9 +1495,7 @@ void Tab::update_changed_tree_ui()
                                  (modified_page || m_type >= Preset::TYPE_COUNT) ? &m_modified_label_clr : &m_default_text_clr;
 
             if (page->set_item_colour(clr))
-                m_tabctrl->SetItemTextColour(cur_item, clr == &m_modified_label_clr ? *clr : StateColor(
-                        std::make_pair(0x6B6B6C, (int) StateColor::NotChecked),
-                        std::make_pair(*clr, (int) StateColor::Normal)));
+                m_tabctrl->SetItemTextColour(cur_item, clr == &m_modified_label_clr ? StateColor(*clr) : TabCtrl::ItemTextColour(*clr));
 
             page->m_is_nonsys_values = !sys_page;
             page->m_is_modified_values = modified_page;
@@ -1704,15 +1702,12 @@ void Tab::apply_preset_config_value(const std::string& opt_key, const std::strin
 // commit it through the same per-setting path apply_preset_config_value() uses, restoring the edited
 // preset and the state derived from it if a setting fails. See the header for the contract and its
 // limits.
-void Tab::apply_preset_config_values(const std::vector<std::pair<std::string, std::string>>& values)
+void Tab::check_preset_config_values(const std::vector<std::pair<std::string, std::string>>& values) const
 {
     if (m_config == nullptr)
         throw std::runtime_error("The preset configuration is not available");
     if (wxGetApp().plater() == nullptr)
         throw std::runtime_error("OrcaSlicer main window is not available");
-
-    if (values.empty())
-        return;
 
     const std::vector<std::string>& options = preset_type_options(m_type);
 
@@ -1738,6 +1733,13 @@ void Tab::apply_preset_config_values(const std::vector<std::pair<std::string, st
             throw std::invalid_argument(err.what());
         }
     }
+}
+
+void Tab::apply_preset_config_values(const std::vector<std::pair<std::string, std::string>>& values)
+{
+    check_preset_config_values(values);
+    if (values.empty())
+        return;
 
     // Rollback boundary: snapshot the whole edited config, not just the keys the batch names, because a
     // key-specific callback can adjust related settings of the edited preset (mutually exclusive
@@ -3433,6 +3435,8 @@ void TabPrint::build()
 
         optgroup = page->new_optgroup(L("Flush options"), L"param_flush");
         optgroup->append_single_option_line("flush_into_infill", "multimaterial_settings_flush_options#flush-into-objects-infill");
+        optgroup->append_single_option_line("flush_into_infill_depth", "multimaterial_settings_flush_options#flush-into-objects-infill");
+        optgroup->append_single_option_line("purge_zone", "multimaterial_settings_flush_options#flush-into-objects-infill");
         optgroup->append_single_option_line("flush_into_objects", "multimaterial_settings_flush_options#flush-into-this-object");
         optgroup->append_single_option_line("flush_into_support", "multimaterial_settings_flush_options#flush-into-objects-support");
         optgroup = page->new_optgroup(L("Advanced"), L"advanced");
@@ -6390,13 +6394,32 @@ if (is_marlin_flavor)
             // These optgroups are built from publishable_printer_retraction/z_hop_options() so the
             // published-3MF printer allowlist (their union in libslic3r/PublishSettings.hpp) can
             // never drift from what the machine page actually shows.
+            const auto ask_for_every_nozzle = [this](const t_config_option_key& opt_key, boost::any value) {
+                const std::string key = opt_key.substr(0, opt_key.find('#'));
+                if (m_extruders_count > 1 && differs_between_nozzles(*m_config, key.c_str())) {
+                    MessageDialog dialog(parent(), _L("This changed one nozzle only. Use the same value for all of them?"), _L("Nozzles"), wxICON_QUESTION | wxYES_NO);
+                    dialog.SetButtonLabel(wxID_YES, _L("All nozzles"));
+                    dialog.SetButtonLabel(wxID_NO, _L("Only this one"));
+                    if (dialog.ShowModal() == wxID_YES) {
+                        DynamicPrintConfig new_conf = *m_config;
+                        use_for_every_nozzle(new_conf, key.c_str(), size_t(extruder_variant_index(get_current_active_extruder())));
+                        load_config(new_conf);
+                    }
+                }
+                update_dirty();
+                on_value_change(opt_key, value);
+                update();
+            };
+
             optgroup = page->new_optgroup(L("Retraction"), L"param_retraction");
             for (const PublishablePrinterOption& opt : publishable_printer_retraction_options())
                 optgroup->append_single_option_line(opt.key, opt.icon, extruder_idx);
+            optgroup->m_on_change = ask_for_every_nozzle;
 
             optgroup = page->new_optgroup(L("Z-Hop"), L"param_extruder_lift_enforcement");
             for (const PublishablePrinterOption& opt : publishable_printer_z_hop_options())
                 optgroup->append_single_option_line(opt.key, opt.icon, extruder_idx);
+            optgroup->m_on_change = ask_for_every_nozzle;
 
             optgroup = page->new_optgroup(L("Retraction when switching material"), L"param_retraction_material_change");
             optgroup->append_single_option_line("retract_length_toolchange", "printer_extruder_retraction#retraction-when-switching-materials", extruder_idx);
@@ -6404,6 +6427,7 @@ if (is_marlin_flavor)
             // do not display this params now
             optgroup->append_single_option_line("long_retractions_when_cut", "printer_extruder_retraction#long-retraction-when-cut-beta", extruder_idx);
             optgroup->append_single_option_line("retraction_distances_when_cut", "printer_extruder_retraction#long-retraction-when-cut-beta", extruder_idx);
+            optgroup->m_on_change = ask_for_every_nozzle;
 #if 0
             //optgroup = page->new_optgroup(L("Preview"), -1, true);
 
@@ -7467,9 +7491,8 @@ void Tab::rebuild_page_tree()
         } else {
             m_tabctrl->SetItemText(curr_item, translate_category(p->title(), m_type));
         }
-        m_tabctrl->SetItemTextColour(curr_item, p->get_item_colour() == m_modified_label_clr ? p->get_item_colour() : StateColor(
-                        std::make_pair(0x6B6B6C, (int) StateColor::NotChecked),
-                        std::make_pair(p->get_item_colour(), (int) StateColor::Normal)));
+        const wxColour item_colour = p->get_item_colour();
+        m_tabctrl->SetItemTextColour(curr_item, item_colour == m_modified_label_clr ? StateColor(item_colour) : TabCtrl::ItemTextColour(item_colour));
         if (translate_category(p->title(), m_type) == selected)
             item = curr_item;
         curr_item++;
@@ -7780,7 +7803,20 @@ bool Tab::select_preset(
 
         // Orca: update presets for the selected printer
         if (m_type == Preset::TYPE_PRINTER && wxGetApp().app_config->get_bool("remember_printer_config")) {
+            auto &colours = m_preset_bundle->project_config.option<ConfigOptionStrings>("filament_colour")->values;
+            const std::vector<std::string> colours_before = colours;
             m_preset_bundle->update_selections(*wxGetApp().app_config);
+            // What he drew in yellow stays yellow, whatever this printer had loaded the last time. Mixed slots
+            // have to stay last, so a list that has them is left alone.
+            const size_t needed = highest_filament_used(wxGetApp().model());
+            if (needed > 0 && m_preset_bundle->num_mixed_filaments() == 0) {
+                const std::vector<std::string> kept = colours_after_switch(colours, colours_before, needed);
+                if (needed > colours.size())
+                    m_preset_bundle->set_num_filaments((unsigned int) needed);
+                colours = kept;
+                m_preset_bundle->project_config.option<ConfigOptionStrings>("filament_multi_colour")->values = kept;
+                m_preset_bundle->project_config.option<ConfigOptionStrings>("filament_colour_type")->values.assign(kept.size(), "1");
+            }
             const size_t filament_count = m_preset_bundle->filament_presets.size();
             wxGetApp().plater()->sidebar().on_filament_count_change(filament_count);
             // Model paint and filament assignments past the new count must survive, so switching back restores them.

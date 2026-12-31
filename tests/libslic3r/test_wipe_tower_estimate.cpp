@@ -523,6 +523,26 @@ TEST_CASE("A single anchor is kept when clear and refused when taken", "[WipeTow
     CHECK_FALSE(nearest_clear_wipe_tower_anchor(only_spot, square_footprint(10.), { box(15., 0., 60., 100.) }, spot).has_value());
 }
 
+TEST_CASE("A tower may stand in the opening of a frame", "[WipeTowerEstimate]") {
+    ExPolygon frame(box(5., 5., 95., 95.));
+    frame.holes.push_back(box(30., 30., 70., 70.));
+    frame.holes.back().make_clockwise();
+    const Polygons pieces = convex_pieces({ frame });
+    double         area   = 0.;
+    for (const Polygon &piece : pieces)
+        area += std::abs(piece.area());
+    CHECK_THAT(area / frame.area(), WithinAbs(1., 1e-3));
+
+    // As one hull the frame leaves no room at all.
+    const Point target(scaled(12.), scaled(45.));
+    CHECK_FALSE(nearest_clear_wipe_tower_anchor(plate_anchors, square_footprint(10.), { frame.contour }, target).has_value());
+    const std::optional<Point> anchor = nearest_clear_wipe_tower_anchor(plate_anchors, square_footprint(10.), pieces, target);
+    REQUIRE(anchor.has_value());
+    CHECK(clear_of(square_footprint(10.), *anchor, pieces));
+    CHECK_THAT(unscaled(anchor->x()), WithinAbs(30., 1e-2));
+    CHECK_THAT(unscaled(anchor->y()), WithinAbs(45., 1e-2));
+}
+
 TEST_CASE("A tower slides off a slanted side of an object", "[WipeTowerEstimate]") {
     // The triangle's left side runs from (40, 0) to (50, 40), x = 40 + y / 4. The footprint's
     // lower-right corner leads into it, so the clear anchors stop at x = 30 + y / 4, a line

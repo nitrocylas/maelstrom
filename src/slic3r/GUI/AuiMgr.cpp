@@ -1,4 +1,5 @@
 #include "AuiMgr.hpp"
+#include "slic3r/GUI/Theme.hpp"
 
 #include "GUI_App.hpp"
 #ifdef __WXGTK__
@@ -45,7 +46,7 @@ void AuiMgr::init(wxWindow* window)
 void AuiMgr::apply_color_mode()
 {
     const bool     is_dark    = wxGetApp().dark_mode();
-    const wxColour sash_color = is_dark ? wxColour(38, 46, 48) : wxColour(206, 206, 206);
+    const wxColour sash_color = is_dark ? ::Slic3r::Theme::dark_colour(0x101B21) : wxColour(206, 206, 206);
     GetArtProvider()->SetColour(wxAUI_DOCKART_INACTIVE_CAPTION_COLOUR, sash_color);
     GetArtProvider()->SetColour(wxAUI_DOCKART_INACTIVE_CAPTION_TEXT_COLOUR, *wxWHITE);
     GetArtProvider()->SetColour(wxAUI_DOCKART_SASH_COLOUR, sash_color);

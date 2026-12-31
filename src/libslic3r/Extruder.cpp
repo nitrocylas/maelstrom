@@ -97,8 +97,8 @@ double Extruder::retract(double length, double restart_extra)
         if (m_config->use_relative_e_distances)
             m_share_E[extruder_id()] = 0.;
         double to_retract = std::max(0., length - m_share_retracted[extruder_id()]);
-        m_restart_extra = restart_extra;
         if (to_retract > 0.) {
+            m_restart_extra = restart_extra; // in here, or the lift after a nozzle change forgets what the change asked for
             m_share_E[extruder_id()]             -= to_retract;
             m_absolute_E          -= to_retract;
             m_share_retracted[extruder_id()]     += to_retract;
@@ -109,8 +109,8 @@ double Extruder::retract(double length, double restart_extra)
         if (m_config->use_relative_e_distances)
             m_E = 0.;
         double to_retract = std::max(0., length - m_retracted);
-        m_restart_extra = restart_extra;
         if (to_retract > 0.) {
+            m_restart_extra = restart_extra; // in here, or the lift after a nozzle change forgets what the change asked for
             m_E             -= to_retract;
             m_absolute_E    -= to_retract;
             m_retracted     += to_retract;
@@ -119,8 +119,17 @@ double Extruder::retract(double length, double restart_extra)
     }
 }
 
+void Extruder::set_restart_extra(double restart_extra, bool toolchange)
+{
+    const double retracted = m_share_extruder ? m_share_retracted[extruder_id()] : m_retracted;
+    if (toolchange || (! m_toolchange_extra && retracted > 0.))
+        m_restart_extra = restart_extra;
+    m_toolchange_extra |= toolchange;
+}
+
 double Extruder::unretract()
 {
+    m_toolchange_extra = false;
     // BBS
     if (m_share_extruder) {
         double dE = m_share_retracted[extruder_id()] + m_restart_extra;

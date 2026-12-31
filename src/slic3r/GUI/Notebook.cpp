@@ -1,4 +1,5 @@
 #include "Notebook.hpp"
+#include "slic3r/GUI/Theme.hpp"
 
 //#ifdef _WIN32
 
@@ -24,6 +25,25 @@
 
 wxDEFINE_EVENT(wxCUSTOMEVT_NOTEBOOK_SEL_CHANGED, wxCommandEvent);
 
+// A clicked tab keeps the focus, so neither of these may treat focus as hover.
+static StateColor selected_tab_colour()
+{
+    StateColor colour(std::pair{::Slic3r::Theme::colour(0x26A69A), (int) StateColor::Hovered},
+                      std::pair{::Slic3r::Theme::colour(0x009688), (int) StateColor::Normal});
+    colour.setTakeFocusedAsHovered(false);
+    return colour;
+}
+
+static StateColor unselected_tab_colour()
+{
+    // The page can take a moment to switch, the pressed color shows that the click arrived.
+    StateColor colour(std::pair{::Slic3r::Theme::dark_colour(0x3A515B), (int) StateColor::Pressed},
+                      std::pair{::Slic3r::Theme::dark_colour(0x283E48), (int) StateColor::Hovered},
+                      std::pair{::Slic3r::Theme::dark_colour(0x101B21), (int) StateColor::Normal});
+    colour.setTakeFocusedAsHovered(false);
+    return colour;
+}
+
 ButtonsListCtrl::ButtonsListCtrl(wxWindow *parent, wxBoxSizer* side_tools) :
     wxControl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxTAB_TRAVERSAL)
 {
@@ -35,7 +55,7 @@ ButtonsListCtrl::ButtonsListCtrl(wxWindow *parent, wxBoxSizer* side_tools) :
 #ifdef __APPLE__
     default_btn_bg = wxColour("#3B4446"); // Gradient #414B4E
 #else
-    default_btn_bg = wxColour("#2D2D30"); // Gradient #414B4E
+    default_btn_bg = ::Slic3r::Theme::dark_colour(0x101B21); // Gradient #414B4E
 #endif
 
    
@@ -133,12 +153,8 @@ void ButtonsListCtrl::SetSelection(int sel)
     if (m_selection == sel && sel >= 0 && sel < static_cast<int>(m_pageButtons.size()))
         return;
     // BBS: change button color
-    wxColour selected_btn_bg("#009688");    // Gradient #009688
     if (m_selection >= 0 && m_selection < static_cast<int>(m_pageButtons.size())) {
-        StateColor bg_color = StateColor(
-        std::pair{wxColour(107, 107, 107), (int) StateColor::Hovered},
-        std::pair{wxColour(59, 68, 70), (int) StateColor::Normal});
-        m_pageButtons[m_selection]->SetBackgroundColor(bg_color);
+        m_pageButtons[m_selection]->SetBackgroundColor(unselected_tab_colour());
         StateColor text_color = StateColor(
         std::pair{wxColour(254,254, 254), (int) StateColor::Normal}
         );
@@ -153,10 +169,7 @@ void ButtonsListCtrl::SetSelection(int sel)
 
     m_selection = sel;
 
-    StateColor bg_color = StateColor(
-        std::pair{wxColour(0, 150, 136), (int) StateColor::Hovered},
-        std::pair{wxColour(0,150, 136), (int) StateColor::Normal});
-    m_pageButtons[m_selection]->SetBackgroundColor(bg_color);
+    m_pageButtons[m_selection]->SetBackgroundColor(selected_tab_colour());
 
     StateColor text_color = StateColor(
         std::pair{wxColour(254, 254, 254), (int) StateColor::Normal}
@@ -188,11 +201,7 @@ bool ButtonsListCtrl::InsertPage(size_t n, const wxString &text, bool bSelect /*
     //BBS set size for button
     btn->SetMinSize({(text.empty() ? 40 : 136) * em / 10, 36 * em / 10});
 
-    StateColor bg_color = StateColor(
-        std::pair{wxColour(107, 107, 107), (int) StateColor::Hovered},
-        std::pair{wxColour(59, 68, 70), (int) StateColor::Normal});
-
-    btn->SetBackgroundColor(bg_color);
+    btn->SetBackgroundColor(unselected_tab_colour());
     StateColor text_color = StateColor(
         std::pair{wxColour(254,254, 254), (int) StateColor::Normal});
     btn->SetTextColor(text_color);

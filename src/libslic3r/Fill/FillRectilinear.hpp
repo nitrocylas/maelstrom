@@ -137,6 +137,25 @@ protected:
     float _layer_angle(size_t idx) const override { return 0.f; }
 };
 
+// Maelstrom's own infill: walls in three directions, where a third of the plastic stands upright and a third leans
+// 45 degrees each way. In the simulation in infill-lab (stiffness only, 20%) its weakest direction beats cubic's by
+// about a third for the same plastic.
+class FillMaelstrom : public FillRectilinear
+{
+public:
+    Fill* clone() const override { return new FillMaelstrom(*this); }
+    ~FillMaelstrom() override = default;
+    Polylines fill_surface(const Surface *surface, const FillParams &params) override;
+    bool is_self_crossing() override { return true; }
+
+    // How far the leaning lines are from the upright ones at `height`, `period` being the gap between two upright
+    // ones (mm). Parallel lines never come closer than `line_width`, or they would be printed on top of each other.
+    static double lean_offset(double height, double period, double line_width);
+
+protected:
+    float _layer_angle(size_t idx) const override { return 0.f; }
+};
+
 // Added QuarterCubic pattern from Cura
 class FillQuarterCubic : public FillRectilinear
 {

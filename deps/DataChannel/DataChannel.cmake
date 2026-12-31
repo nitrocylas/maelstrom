@@ -27,7 +27,8 @@ orcaslicer_add_cmake_project(DataChannel
         -DNO_EXAMPLES=ON
         -DNO_TESTS=ON
         -DNO_WEBSOCKET=ON
-        -DNO_MEDIA=ON
+        -DNO_MEDIA=OFF
+        -DUSE_SYSTEM_SRTP=OFF
         -DUSE_NICE=OFF
         -DUSE_SYSTEM_JUICE=OFF
         -DUSE_SYSTEM_USRSCTP=OFF

@@ -3513,6 +3513,10 @@ static void generate_support_areas(Print &print, TreeSupport* tree_support, cons
                 exclusion_areas[layer_idx] = union_(exclusion_areas[layer_idx]);
             }
         }
+        // The same at every height, so that no branch is cut off halfway down.
+        if (! print_object.support_keep_out().empty())
+            for (Polygons &excluded : exclusion_areas)
+                append(excluded, print_object.support_keep_out());
 
         // Generator for model collision, avoidance and internal guide volumes.
         TreeModelVolumes volumes{ print_object, build_volume, config.maximum_move_distance, config.maximum_move_distance_slow, processing.second.front(),
@@ -4266,8 +4270,10 @@ void organic_draw_branches(
             }
         }
 
+    // Without a raft the first layer lies on the bed, and a belt has its own rules for where branches end.
+    const bool first_layer_on_bed = config.raft_layers.empty() && volumes.m_belt_floor.empty();
     tbb::parallel_for(tbb::blocked_range<size_t>(0, std::min(move_bounds.size(), slices.size()), 1),
-        [&print_object, &config, &slices, &bottom_contacts, &top_contacts, &intermediate_layers, &layer_storage, &throw_on_cancel](const tbb::blocked_range<size_t> &range) {
+        [&print_object, &config, first_layer_on_bed, &slices, &bottom_contacts, &top_contacts, &intermediate_layers, &layer_storage, &throw_on_cancel](const tbb::blocked_range<size_t> &range) {
         for (size_t layer_idx = range.begin(); layer_idx < range.end(); ++layer_idx) {
             Slice &slice = slices[layer_idx];
             assert(intermediate_layers[layer_idx] == nullptr);
@@ -4276,6 +4282,10 @@ void organic_draw_branches(
                 (slice.num_branches > 1 ? union_(slice.polygons) : std::move(slice.polygons));
             Polygons bottom_contact_polygons = slice.bottom_contacts.empty() ? Polygons{} :
                 (slice.num_branches > 1 ? union_(slice.bottom_contacts) : std::move(slice.bottom_contacts));
+            // Branches that find no room for a proper foot, next to a keep-out or squeezed in by their own part, are dropped
+            // straight onto the bed. That counts as a contact with the model, and those are cut out of the base and never printed.
+            if (layer_idx == 0 && first_layer_on_bed)
+                bottom_contact_polygons.clear();
 
             if (! base_layer_polygons.empty()) {
                 // Most of the time in this function is this union call. Can take 300+ ms when a lot of areas are to be unioned.

@@ -47,6 +47,7 @@
 #include "libslic3r/calib.hpp"
 #include "libslic3r/CutUtils.hpp"
 #include "libslic3r/FlushVolCalc.hpp"
+#include "ProjectFile.hpp"
 
 #define FILAMENT_SYSTEM_COLORS_NUM      16
 
@@ -97,6 +98,7 @@ namespace UndoRedo {
 namespace GUI {
 class SyncAmsInfoDialog;
 class MainFrame;
+struct ProjectTab;
 class ConfigOptionsGroup;
 class ObjectSettings;
 class ObjectLayers;
@@ -224,6 +226,8 @@ public:
     // BBS
     void on_bed_type_change(BedType bed_type);
     void load_ams_list(MachineObject* obj);
+    // What a printer has loaded, from wherever it was read. `device` tells one printer's list from another's.
+    void load_slot_list(std::map<int, DynamicPrintConfig> filament_ams_list, const std::string& device);
     std::map<int, DynamicPrintConfig> build_filament_ams_list(MachineObject* obj);
     void sync_ams_list(bool is_from_big_sync_btn = false);
     bool sync_extruder_list();
@@ -380,6 +384,8 @@ public:
     // BBS: save & backup
     void load_project(wxString const & filename = "", wxString const & originfile = "-");
     int save_project(bool saveAs = false);
+    // Next to the file it was opened from, under a free name. That file stays as it is.
+    int save_project_as_copy();
     //BBS download project by project id
     void import_model_id(wxString download_info);
     void download_project(const wxString& project_id);
@@ -389,6 +395,8 @@ public:
     bool up_to_date(bool saved, bool backup);
 
     bool open_3mf_file(const boost::filesystem::path &file_path);
+    // After opening a project and other files along with it. Saving must not write them all into that one file.
+    void name_after_several(const boost::filesystem::path& opened, const std::vector<boost::filesystem::path>& files);
     int  get_3mf_file_count(std::vector<boost::filesystem::path> paths);
     void add_file();
     // Returns false when no object was added (e.g. the user cancelled the load dialog).
@@ -554,6 +562,9 @@ public:
     //BBS: trigger a restore project event
     void trigger_restore_project(int skip_confirm = 0);
     bool delete_object_from_model(size_t obj_idx, bool refresh_immediately = true); // BBS support refresh immediately
+    // Maelstrom: puts a purge block beside the parts on this plate, sized for the nozzle swaps the last slicing found
+    // no infill for. Replaces a block it added before.
+    void add_purge_block();
     void delete_all_objects_from_model(); //BBS delete all objects from model
     void set_selected_visible(bool visible);
     void remove_selected();
@@ -705,6 +716,8 @@ public:
     //void show_action_buttons(const bool is_ready_to_slice) const;
 
     wxString get_project_filename(const wxString& extension = wxEmptyString) const;
+    // How the project's file looked when it was opened or saved here.
+    const FileStamp& project_file_stamp() const { return m_file_stamp; }
     wxString get_export_gcode_filename(const wxString& extension = wxEmptyString, bool only_filename = false, bool export_all = false) const;
     void set_project_filename(const wxString& filename);
     void update_print_error_info(int code, std::string msg, std::string extra);
@@ -1084,6 +1097,13 @@ public:
 
     bool is_loading_project() const { return m_loading_project; }
 
+    // Project tabs (ProjectTabSwitcher). Stores the open project in the tab's folder, with the G-code
+    // of its sliced plates, and fills in what the tab has to remember. The project stays open.
+    bool suspend_project(ProjectTab& tab, const boost::filesystem::path& folder, std::string& error);
+    // Replaces the open project with the tab's, without asking: the caller has stored or closed it.
+    bool resume_project(const ProjectTab& tab, const boost::filesystem::path& folder);
+    void name_project_after(const ProjectTab& tab);
+
     void mark_plate_toolbar_image_dirty();
     bool is_plate_toolbar_image_dirty() const;
     void clear_plate_toolbar_image_dirty();
@@ -1108,6 +1128,11 @@ private:
     bool m_exported_file { false };
     bool skip_thumbnail_invalid { false };
     bool m_loading_project { false };
+    // The name of the tab being woken up. Its project was open a moment ago, so loading it must
+    // not warn or ask about anything again.
+    std::string m_resuming_tab;
+    FileStamp   m_file_stamp;
+    int         save_project_to(const wxString& filename);
     bool m_new_project_and_check_state{false};
     std::string m_preview_only_filename;
     int m_valid_plates_count { 0 };

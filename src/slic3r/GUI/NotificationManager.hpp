@@ -260,6 +260,9 @@ public:
     void push_slicing_error_notification(const std::string &text, std::vector<ModelObject const *> objs);
 	// Creates Slicing Warning notification with a custom text and no fade out.
     void push_slicing_warning_notification(const std::string &text, bool gray, ModelObject const *obj, ObjectID oid, int warning_step, int warning_msg_id, NotificationLevel level = NotificationLevel::WarningNotificationLevel);
+    // Maelstrom: a slicing warning whose link fixes it (add a purge block) instead of jumping to an object.
+    void push_slicing_warning_notification(const std::string &text, ObjectID oid, int warning_step, int warning_msg_id,
+                                           const std::string &action_text, std::function<bool(wxEvtHandler*)> action);
 	// marks slicing errors as gray
 	void set_all_slicing_errors_gray(bool g);
 	// marks slicing warings as gray

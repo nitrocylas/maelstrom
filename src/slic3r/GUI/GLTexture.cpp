@@ -11,6 +11,8 @@
 #include "GUI_App.hpp"
 #include "GUI.hpp"
 #include "GLModel.hpp"
+#include "BitmapCache.hpp"
+#include "Theme.hpp"
 
 #include <cassert>
 #include <atomic>
@@ -51,6 +53,12 @@
 #include <wx/dcmemory.h>
 namespace Slic3r {
 namespace GUI {
+
+static std::array<unsigned char, 3> theme_gray(Theme::Rgb storm)
+{
+    const Theme::Rgb rgb = Theme::neutral(storm);
+    return { (unsigned char) (rgb >> 16), (unsigned char) (rgb >> 8), (unsigned char) rgb };
+}
 
 void GLTexture::Compressor::reset()
 {
@@ -337,10 +345,10 @@ bool GLTexture::load_from_svg_files_as_sprites_array(const std::vector<std::stri
     const unsigned char hover_color[3] = {255, 255, 255};
     const unsigned char normal_color[3] = {43, 52, 54};
     const unsigned char disable_color[3] = {200, 200, 200};
-    const unsigned char pressed_color_dark[3] = {60, 60, 65};
-    const unsigned char hover_color_dark[3] = {60, 60, 65};
-    const unsigned char normal_color_dark[3] = {182, 182, 182};
-    const unsigned char disable_color_dark[3] = {76, 76, 85};
+    const std::array<unsigned char, 3> pressed_color_dark = theme_gray(0x304751);
+    const std::array<unsigned char, 3> hover_color_dark = theme_gray(0x304751);
+    const std::array<unsigned char, 3> normal_color_dark = theme_gray(0xB9C9CD);
+    const std::array<unsigned char, 3> disable_color_dark = theme_gray(0x3F5761);
 
     NSVGrasterizer* rast = nsvgCreateRasterizer();
     if (rast == nullptr) {
@@ -361,6 +369,7 @@ bool GLTexture::load_from_svg_files_as_sprites_array(const std::vector<std::stri
         NSVGimage* image = nsvgParseFromFile(filename.c_str(), "px", 96.0f);
         if (image == nullptr)
             continue;
+        BitmapCache::apply_accent(image, filename);
 
         float scale = (float)sprite_size_px / std::max(image->width, image->height);
 
@@ -918,6 +927,13 @@ bool GLTexture::load_from_png(const std::string& filename, bool use_mipmaps, ECo
         return false;
     }
 
+    // The toolbar background is the one picture with a theme color painted in.
+    if (boost::algorithm::iends_with(filename, "toolbar_background_dark.png"))
+        for (unsigned char* px = img_rgb; px != img_rgb + n_pixels * 3; px += 3) {
+            const std::array<unsigned char, 3> color = theme_gray(Theme::Rgb(px[0]) << 16 | Theme::Rgb(px[1]) << 8 | px[2]);
+            std::copy(color.begin(), color.end(), px);
+        }
+
     unsigned char* img_alpha = image.GetAlpha();
 
     std::vector<unsigned char> data(n_pixels * 4, 0);
@@ -1028,6 +1044,7 @@ bool GLTexture::load_from_svg(const std::string& filename, bool use_mipmaps, boo
         reset();
         return false;
     }
+    BitmapCache::apply_accent(image, filename);
 
     const float scale = (float)max_size_px / std::max(image->width, image->height);
 

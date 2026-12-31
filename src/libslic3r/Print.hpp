@@ -30,6 +30,7 @@
 #include "MultiMaterialSegmentation.hpp"
 #include "BeltBrim.hpp"
 #include "BeltTransform.hpp"
+#include "InfillPurge.hpp"
 #include "ObjectID.hpp"
 #include "TriangleSelector.hpp"
 #include "libslic3r.h"
@@ -66,6 +67,8 @@ class SupportLayer;
 // BBS
 class TreeSupportData;
 class TreeSupport;
+class SupportNeighbours;
+struct SupportArrangement;
 class ExtrusionLayers;
 namespace MultiNozzleUtils { class NozzleGroupResultBase; class LayeredNozzleGroupResult; }
 
@@ -479,6 +482,9 @@ public:
 
     size_t          support_layer_count() const { return m_support_layers.size(); }
     void            clear_support_layers();
+    // Where the trees may not go because they would run into the parts next to this one, in object coordinates.
+    // Empty unless SupportNeighbours found that they do.
+    const Polygons& support_keep_out() const { return m_support_keep_out; }
     SupportLayer*   get_support_layer(int idx) { return idx<m_support_layers.size()? m_support_layers[idx]:nullptr; }
     const SupportLayer* get_support_layer_at_printz(coordf_t print_z, coordf_t epsilon) const;
     SupportLayer*   get_support_layer_at_printz(coordf_t print_z, coordf_t epsilon);
@@ -554,6 +560,8 @@ public:
   private:
     // to be called from Print only.
     friend class Print;
+    friend class SupportNeighbours;
+    friend class TreeSupport;
 
 	PrintObject(Print* print, ModelObject* model_object, const Transform3d& trafo, PrintInstances&& instances);
 	~PrintObject();
@@ -561,6 +569,8 @@ public:
     void                    config_apply(const ConfigBase &other, bool ignore_nonexistent = false) { m_config.apply(other, ignore_nonexistent); }
     void                    config_apply_only(const ConfigBase &other, const t_config_option_keys &keys, bool ignore_nonexistent = false) { m_config.apply_only(other, keys, ignore_nonexistent); }
     PrintBase::ApplyStatus  set_instances(PrintInstances &&instances);
+    // Trees are trimmed to the bed where the part stands, so near an edge they only fit that one place.
+    bool                    trees_may_reach_bed_edge() const;
     // Invalidates the step, and its depending steps in PrintObject and Print.
     bool                    invalidate_step(PrintObjectStep step);
     // Invalidates all PrintObject and Print steps.
@@ -581,9 +591,16 @@ private:
     void ironing();
     bool need_z_contouring() const;
     void contour_z();
-    // with_belt_brim = false leaves the belt brim to generate_belt_brim(), for a
-    // caller that runs the support step of several objects in parallel.
-    void generate_support_material(bool with_belt_brim = true);
+    // finish = false leaves the belt brim to generate_belt_brim() and the step open until
+    // finish_support_material(), for a caller that runs the support step of several objects
+    // in parallel and compares their supports afterwards.
+    void generate_support_material(bool finish = true);
+    void finish_support_material();
+    // Makes the trees again with a keep-out. The ones made without it are set aside until the step is finished.
+    void make_supports_beside_neighbours(Polygons keep_out);
+    // Puts the ones set aside back.
+    void restore_supports();
+    void clear_supports_set_aside();
     // The belt brim keeps clear of every object's layers and support layers, so
     // it has to run after all support steps finished.  A no-op unless a support
     // step left it pending.
@@ -691,6 +708,11 @@ private:
     };
     std::vector<BeltDroppedFill>            m_belt_dropped_fills;
     SupportLayerPtrs                        m_support_layers;
+    // Supports made as if the part was alone on the bed, while others are tried in their place.
+    SupportLayerPtrs                        m_supports_set_aside;
+    Polygons                                m_support_keep_out;
+    // The neighbours the supports were compared with, null when none came into their way.
+    std::shared_ptr<const SupportArrangement> m_support_arrangement;
     // Belt brim, generated in posSupportMaterial by BeltBrim.cpp.  Object-local
     // slicing frame, one entry per object layer plus a prologue of brim-only
     // bands that print below the object's first layer.
@@ -1193,6 +1215,16 @@ public:
     StringObjectException       validate_wipe_tower_layering() const;
     // Belt purge prism (belt-mode replacement for the wipe tower).
     bool                        has_belt_purge_tower() const;
+    // Maelstrom: no prime tower, a changed nozzle primes in what the flush settings give it: infill deep inside the
+    // objects, the support body, or a whole object (InfillPurge.cpp).
+    bool                        has_infill_purge() const;
+    // Some object's infill was cut up for an infill purge and stays cut until its posInfill runs again.
+    bool                        infill_cut_for_purge() const { return m_infill_cut_for_purge; }
+    // Same for the support body and posSupportMaterial.
+    bool                        support_cut_for_purge() const { return m_support_cut_for_purge; }
+    // What a purge block would have to take: the swaps that found no room to prime. With parts printed one after the
+    // other it only has their number, a block is no help there.
+    const PurgeBlockPlan&       purge_block_plan() const { return m_purge_block_plan; }
     const WipeTowerData&        wipe_tower_data(size_t filaments_cnt = 0) const;
     const ToolOrdering& 		tool_ordering() const { return m_tool_ordering; }
 
@@ -1476,6 +1508,13 @@ private:
     // Belt mode: route filament-change purging into the belt purge prism
     // (flush-into-objects) without generating a classic wipe tower.
     void                _plan_belt_purge();
+    void                _plan_infill_purge();
+    void                _forget_purge_areas();
+    void                _cut_support_for_purge(double print_z);
+    // For prints that prime nowhere: only counts the swaps and warns.
+    void                _count_unprimed_swaps();
+    void                _count_unprimed_swaps_by_object(const std::vector<const PrintInstance*>& instances);
+    void                _warn_unprimed_swaps(double first_short_z, bool support_too_thin);
     // Belt mode: shift the purge prism's layer grid to match the printed
     // objects' grid so toolchange layers find prism layers to purge into.
     void                _align_belt_purge_layers();
@@ -1565,6 +1604,9 @@ private:
     // Following section will be consumed by the GCodeGenerator.
     ToolOrdering 							m_tool_ordering;
     WipeTowerData                           m_wipe_tower_data {m_tool_ordering};
+    bool                                    m_infill_cut_for_purge {false};
+    bool                                    m_support_cut_for_purge {false};
+    PurgeBlockPlan                          m_purge_block_plan;
 
     // Estimated print time, filament consumed.
     PrintStatistics                         m_print_statistics;

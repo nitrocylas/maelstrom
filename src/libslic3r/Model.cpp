@@ -1273,6 +1273,7 @@ ModelObject& ModelObject::assign_copy(const ModelObject &rhs)
     this->name                        = rhs.name;
     //BBS: add module name
     this->module_name                 = rhs.module_name;
+    this->filament_to_restore         = rhs.filament_to_restore;
     this->input_file                  = rhs.input_file;
     // Copies the config's ID
     this->config                      = rhs.config;
@@ -1314,6 +1315,7 @@ ModelObject& ModelObject::assign_copy(ModelObject &&rhs)
     this->name                        = std::move(rhs.name);
     //BBS: add module name
     this->module_name                 = std::move(rhs.module_name);
+    this->filament_to_restore         = rhs.filament_to_restore;
     this->input_file                  = std::move(rhs.input_file);
     // Moves the config's ID
     this->config                      = std::move(rhs.config);
@@ -2742,6 +2744,23 @@ std::vector<int> ModelVolume::get_extruders() const
     return volume_extruders;
 }
 
+void FilamentToRestore::fit(ModelConfigObject &config, int filament_count, int otherwise)
+{
+    const int filament = config.has("extruder") ? config.extruder() : 0;
+    if (filament > filament_count) {
+        m_filament = filament;
+        if (otherwise > 0)
+            config.set_key_value("extruder", new ConfigOptionInt(otherwise));
+        else
+            config.erase("extruder");
+    } else if (m_filament > 0 && filament != otherwise) {
+        m_filament = 0; // he picked another one in the meantime
+    } else if (m_filament > 0 && m_filament <= filament_count) {
+        config.set_key_value("extruder", new ConfigOptionInt(m_filament));
+        m_filament = 0;
+    }
+}
+
 void ModelVolume::update_extruder_count(size_t extruder_count)
 {
     std::vector<int> used_extruders = get_extruders();
@@ -2754,14 +2773,13 @@ void ModelVolume::update_extruder_count(size_t extruder_count)
     // Clear a stale per-volume filament assignment that no longer exists after the extruder count
     // shrank (e.g. printer switch to one with fewer filaments), so downstream readers never index
     // per-filament config vectors out of range. Ported from BambuStudio (STUDIO-15763).
-    if (extruder_id() > extruder_count) {
-        this->config.erase("extruder");
-    }
+    filament_to_restore.fit(this->config, int(extruder_count), 0);
 }
 
 void ModelVolume::update_extruder_count_when_delete_filament(size_t extruder_count, size_t filament_id, int replace_filament_id,
                                                              const std::vector<unsigned char> &filament_is_mixed)
 {
+    filament_to_restore.forget(); // the numbers mean other filaments now
     std::vector<int> used_extruders = get_extruders();
     for (int extruder_id : used_extruders) {
         if (extruder_id >= filament_id) {

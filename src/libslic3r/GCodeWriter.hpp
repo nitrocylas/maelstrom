@@ -300,6 +300,9 @@ private:
     //SoftFever
     bool            m_is_bbl_printers = false;
 
+    // No prime tower to fill a swapped-in nozzle, so it has to come back full, see retract_for_toolchange().
+    bool            m_toolchange_restarts_full = false;
+
     enum class Acceleration {
         Travel,
         Print

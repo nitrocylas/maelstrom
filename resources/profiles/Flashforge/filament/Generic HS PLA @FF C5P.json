@@ -1,0 +1,90 @@
+{
+	"type": "filament",
+	"name": "Generic HS PLA @FF C5P",
+	"inherits": "Generic PLA High Speed @System",
+	"from": "system",
+	"setting_id": "67oIhbcXz7XMbeHG",
+	"filament_id": "OFvxghTE",
+	"instantiation": "true",
+	"activate_air_filtration": [
+		"1"
+	],
+	"complete_print_exhaust_fan_speed": [
+		"40"
+	],
+	"cool_plate_temp": [
+		"40"
+	],
+	"cool_plate_temp_initial_layer": [
+		"40"
+	],
+	"during_print_exhaust_fan_speed": [
+		"40"
+	],
+	"eng_plate_temp": [
+		"55"
+	],
+	"eng_plate_temp_initial_layer": [
+		"55"
+	],
+	"fan_max_speed": [
+		"70"
+	],
+	"fan_min_speed": [
+		"70"
+	],
+	"filament_flow_ratio": [
+		"1"
+	],
+	"filament_max_volumetric_speed": [
+		"21"
+	],
+	"filament_settings_id": [
+		"Generic HS PLA @FF C5P"
+	],
+	"supertack_plate_temp": [
+		"40"
+	],
+	"supertack_plate_temp_initial_layer": [
+		"40"
+	],
+	"slow_down_layer_time": [
+		"8"
+	],
+	"slow_down_min_speed": [
+		"20"
+	],
+	"compatible_printers_condition": "not ((printer_model == \"Flashforge Creator 5\" or printer_model == \"Flashforge Creator 5 Pro\") and printer_variant == \"0.25\")",
+	"additional_cooling_fan_speed": [
+		"40"
+	],
+	"enable_pressure_advance": [
+		"1"
+	],
+	"filament_adhesiveness_category": [
+		"100"
+	],
+	"filament_extruder_variant": [
+		"Direct Drive Standard"
+	],
+	"pressure_advance": [
+		"0.035"
+	],
+	"compatible_printers": [
+		"Flashforge Creator 5 Pro 0.4 nozzle",
+		"Flashforge Creator 5 Pro 0.6 nozzle",
+		"Flashforge Creator 5 Pro 0.8 nozzle"
+	],
+	"hot_plate_temp": [
+		"65"
+	],
+	"hot_plate_temp_initial_layer": [
+		"65"
+	],
+	"textured_plate_temp": [
+		"65"
+	],
+	"textured_plate_temp_initial_layer": [
+		"65"
+	]
+}

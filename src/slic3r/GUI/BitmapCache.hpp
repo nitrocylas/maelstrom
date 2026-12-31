@@ -45,6 +45,9 @@ public:
 	// And makes replases befor parsing
 	// replace_map containes old_value->new_value
 	static NSVGimage* nsvgParseFromFileWithReplace(const char* filename, const char* units, float dpi, const std::map<std::string, std::string>& replaces);
+	// Recolors a freshly parsed icon from OrcaSlicer's teal to the app accent, and the gray surfaces of the
+	// *_dark.svg files to the theme's. Only files from our images folder are touched: printer vendors' bed art and the user's own SVGs keep their colors.
+	static void     apply_accent(NSVGimage* image, const std::string& svg_path);
 	// Load svg from resources/icons. bitmap_key is given without the .svg suffix. SVG will be rasterized to provided height/width.
     wxBitmap* 		load_svg(const std::string &bitmap_key, unsigned width = 0, unsigned height = 0, const bool grayscale = false, const bool dark_mode = false, const std::string& new_color = "", const float scale_in_center = 0.f);
     //Load background image of semi transparent material with color,

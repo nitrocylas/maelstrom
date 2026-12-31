@@ -105,6 +105,8 @@ bool GCodeWriter::supports_separate_travel_acceleration(GCodeFlavor flavor)
 void GCodeWriter::apply_print_config(const PrintConfig &print_config)
 {
     this->config.apply(print_config, true);
+    // With one nozzle for all filaments the printer's own change macro does the filling.
+    m_toolchange_restarts_full = !print_config.enable_prime_tower.value && !print_config.single_extruder_multi_material.value;
 
     // Some machine limits are stride-2 (normal, silent) pairs, here we extract the value that will be used,
     // which is always normal mode at the moment
@@ -1465,22 +1467,32 @@ std::string GCodeWriter::retract(bool before_wipe, double retract_length)
 {
     double factor = before_wipe ? filament()->retract_before_wipe() : 1.;
     assert(factor >= 0. && factor <= 1. + EPSILON);
-    return this->_retract(
+    std::string gcode = this->_retract(
         retract_length > EPSILON ? retract_length : factor * filament()->retraction_length(),
         factor * filament()->retract_restart_extra(),
         "retract"
     );
+    if (! before_wipe)
+        filament()->set_restart_extra(filament()->retract_restart_extra(), false);
+    return gcode;
 }
 
 std::string GCodeWriter::retract_for_toolchange(bool before_wipe, double retract_length)
 {
     double factor = before_wipe ? filament()->retract_before_wipe() : 1.;
     assert(factor >= 0. && factor <= 1. + EPSILON);
-    return this->_retract(
+    // Flashforge brings the Creator 5 Pro's nozzles back 0.8 mm short and lets the prime tower make up for it. With no
+    // tower that came out of the print: 27 mm of support line nearly empty after every change, which then peeled off.
+    const double profile_extra = filament()->retract_restart_extra_toolchange();
+    const double restart_extra = m_toolchange_restarts_full ? std::max(0., profile_extra) : profile_extra;
+    std::string gcode = this->_retract(
         retract_length > EPSILON ? retract_length : factor * filament()->retract_length_toolchange(),
-        factor * filament()->retract_restart_extra_toolchange(),
+        factor * restart_extra,
         "retract for toolchange"
     );
+    if (! before_wipe)
+        filament()->set_restart_extra(restart_extra, true);
+    return gcode;
 }
 
 std::string GCodeWriter::_retract(double length, double restart_extra, const std::string &comment)

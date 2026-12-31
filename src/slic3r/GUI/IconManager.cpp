@@ -18,6 +18,7 @@
 #include "nanosvg/nanosvgrast.h"
 #include "libslic3r/Utils.hpp" // ScopeGuard   
 
+#include "BitmapCache.hpp"
 #include "3DScene.hpp" // glsafe
 #include <glad/gl.h>
 #include <vector>
@@ -66,7 +67,9 @@ NSVGimage *parse_file(const char * filepath) {
     if (readed_size != size)
         return nullptr;
 
-    return nsvgParse(data_ptr.get(), "px", 96.0f);
+    NSVGimage* image = nsvgParse(data_ptr.get(), "px", 96.0f);
+    BitmapCache::apply_accent(image, filepath);
+    return image;
 }
 
 void subdata(unsigned char *data, size_t data_stride, const std::vector<unsigned char> &data2, size_t data2_row) {

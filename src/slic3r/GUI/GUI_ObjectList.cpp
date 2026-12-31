@@ -770,7 +770,8 @@ void ObjectList::update_filament_values_for_items(const size_t filaments_count)
 
         auto object = (*m_objects)[i];
         wxString extruder;
-        if (!object->config.has("extruder") || size_t(object->config.extruder()) > filaments_count) {
+        object->filament_to_restore.fit(object->config, int(filaments_count), 1);
+        if (!object->config.has("extruder")) {
             extruder = "1";
             object->config.set_key_value("extruder", new ConfigOptionInt(1));
         }
@@ -788,14 +789,10 @@ void ObjectList::update_filament_values_for_items(const size_t filaments_count)
             for (size_t id = 0; id < object->volumes.size(); id++) {
                 item = m_objects_model->GetItemByVolumeId(i, id);
                 if (!item) continue;
-                if (!object->volumes[id]->config.has("extruder") ||
-                    size_t(object->volumes[id]->config.extruder()) > filaments_count) {
+                // Without one of its own the part has the object's.
+                object->volumes[id]->filament_to_restore.fit(object->volumes[id]->config, int(filaments_count), 0);
+                if (!object->volumes[id]->config.has("extruder"))
                     extruder = wxString::Format("%d", object->config.extruder());
-                    // Clear the stale per-volume assignment so it falls back to the object's
-                    // extruder; otherwise the out-of-range index survives. Ported from
-                    // BambuStudio (STUDIO-15763).
-                    object->volumes[id]->config.erase("extruder");
-                }
                 else {
                     extruder = wxString::Format("%d", object->volumes[id]->config.extruder());
                 }
@@ -1190,6 +1187,7 @@ void ObjectList::update_filament_in_config(const wxDataViewItem& item)
     if (item_type & itObject) {
         const int obj_idx = m_objects_model->GetIdByItem(item);
         for (ModelVolume* mv : (*m_objects)[obj_idx]->volumes) {
+            mv->filament_to_restore.forget();
             if (mv->config.has("extruder"))
                 mv->config.erase("extruder");
         }
@@ -6975,6 +6973,7 @@ void ObjectList::set_extruder_for_selected_items(const int extruder)
         if (type & itObject) {
             ObjectDataViewModelNode* node = (ObjectDataViewModelNode*)item.GetID();
             for (ModelVolume* mv : node->m_model_object->volumes) {
+                mv->filament_to_restore.forget();
                 if (mv->type() == ModelVolumeType::MODEL_PART && mv->config.has("extruder"))
                     mv->config.erase("extruder");
             }

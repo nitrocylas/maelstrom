@@ -292,6 +292,77 @@ TEST_CASE("The wipe tower's toolchange planner flush follows the gcode flavor", 
     }
 }
 
+TEST_CASE("The wipe tower leaves the speed he picked during a Klipper print alone", "[WipeTower]")
+{
+    const std::string  tower_type = GENERATE("type1", "type2");
+    DynamicPrintConfig config     = wipe_tower_toolchange_config("klipper");
+    config.set_deserialize_strict({ { "wipe_tower_type", tower_type } });
+    CHECK_THAT(sliced_wipe_tower(config), !Catch::Matchers::ContainsSubstring("M220"));
+    // Marlin remembers the old speed first.
+    CHECK_THAT(sliced_wipe_tower(wipe_tower_toolchange_config("marlin")), Catch::Matchers::ContainsSubstring("M220 B"));
+}
+
+TEST_CASE("The nozzle doesn't rub the prime tower and lifts on its way over it", "[WipeTower]")
+{
+    DynamicPrintConfig config = wipe_tower_toolchange_config("klipper");
+    config.set_deserialize_strict({ { "single_extruder_multi_material", "0" }, { "wipe_tower_type", "type2" }, { "wipe_tower_wall_type", "rib" },
+                                    { "prime_tower_skip_points", "1" }, { "z_hop", "0.9,0.9" }, { "retraction_length", "0.8,0.8" } });
+    const std::string gcode = slice_with_prime_tower(config);
+    CHECK_THAT(wipe_tower_regions(gcode), !Catch::Matchers::ContainsSubstring("F240\n"));
+
+    // Follow the nozzle: a longer way without plastic has to be above what is printed.
+    constexpr double LONG_WAY = 4.;
+    bool             in_tower = false;
+    double           layer_z  = 0.;
+    size_t           lifted = 0, dragged = 0;
+    GCodeReader      parser;
+    parser.parse_buffer(gcode, [&](GCodeReader &self, const GCodeReader::GCodeLine &line) {
+        const std::string_view raw = line.raw();
+        if (raw.rfind(";TYPE:", 0) == 0)
+            in_tower = raw.find("Prime tower") != std::string_view::npos;
+        else if (raw.rfind(";Z:", 0) == 0)
+            layer_z = std::atof(std::string(raw.substr(3)).c_str());
+        else if (in_tower && !line.has_e() && std::hypot(line.dist_X(self), line.dist_Y(self)) > LONG_WAY)
+            ++(line.new_Z(self) > layer_z + 0.5 ? lifted : dragged);
+    });
+    CAPTURE(lifted, dragged);
+    CHECK(lifted > 0);
+    CHECK(dragged == 0);
+}
+
+TEST_CASE("A nozzle that oozed while it was parked starts with less, as its profile says", "[WipeTower]")
+{
+    DynamicPrintConfig config = wipe_tower_toolchange_config("klipper");
+    config.set_deserialize_strict({ { "single_extruder_multi_material", "0" }, { "wipe_tower_type", "type2" }, { "z_hop", "0.9,0.9" },
+                                    { "retraction_length", "0.8,0.8" }, { "retract_length_toolchange", "3,3" },
+                                    { "retract_restart_extra_toolchange", "-0.8,-0.8" } });
+    const std::string gcode = slice_with_prime_tower(config);
+    CHECK_THAT(gcode, Catch::Matchers::ContainsSubstring("G1 E-3 F"));
+    CHECK_THAT(gcode, Catch::Matchers::ContainsSubstring("G1 E2.2 F"));
+    CHECK_THAT(gcode, !Catch::Matchers::ContainsSubstring("G1 E3 F"));
+}
+
+TEST_CASE("Nozzles that lift by different amounts get a warning when there is a prime tower", "[WipeTower]")
+{
+    const auto warned = [](const std::string& hops, const std::string& nozzle_of_filament) {
+        DynamicPrintConfig config = wipe_tower_toolchange_config("klipper");
+        config.set_deserialize_strict({ { "nozzle_diameter", "0.4,0.4" }, { "printer_extruder_id", "1,2" },
+                                        { "printer_extruder_variant", "Direct Drive Standard;Direct Drive Standard" },
+                                        { "extruder_variant_list", "Direct Drive Standard;Direct Drive Standard" },
+                                        { "single_extruder_multi_material", "0" }, { "filament_self_index", "1,2" }, { "filament_map_mode", "Manual" }, { "filament_map", nozzle_of_filament }, { "filament_z_hop", "nil,nil" }, { "z_hop", hops }, { "layer_change_gcode", "G92 E0\n" } });
+        Model model;
+        Print print;
+        init_print({ cube(10) }, print, model, config);
+        print.apply(model, config); // twice, see slice_with_prime_tower()
+        std::vector<StringObjectException> warnings;
+        REQUIRE(print.validate(&warnings).string.empty());
+        return std::any_of(warnings.begin(), warnings.end(), [](const StringObjectException& w) { return w.opt_key == "z_hop"; });
+    };
+    CHECK(warned("0.9,0.4", "1,2"));
+    CHECK_FALSE(warned("0.9,0.9", "1,2"));
+    CHECK_FALSE(warned("0.9,0.4", "1,1")); // the other nozzle stays parked
+}
+
 TEST_CASE("The wipe tower sets Klipper's acceleration and accel_to_decel on one line", "[WipeTower]")
 {
     // On separate lines, current Klipper finds nothing it reads on the ACCEL_TO_DECEL one and 0.13

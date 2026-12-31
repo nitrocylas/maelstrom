@@ -365,7 +365,7 @@ void DropDown::render(wxDC &dc)
         wxRect rect = {size.x - 6, -offset.y * size.y / height, 4,
                        size.y * size.y / height};
         dc.SetPen(wxPen(border_color.defaultColor()));
-        dc.SetBrush(wxBrush(*wxLIGHT_GREY));
+        dc.SetBrush(wxBrush(StateColor::darkModeColorFor(wxColour("#ACACAC"))));
         dc.DrawRoundedRectangle(rect, 2);
         rcContent.width -= 6;
     }

@@ -42,14 +42,6 @@ struct PathVertex
     // Segment mm3_per_mm
     //
     float mm3_per_mm{ 0.0f };
-    //
-    // Segment fan speed
-    //
-    float fan_speed{ 0.0f };
-    //
-    // Segment temperature
-    //
-    float temperature{ 0.0f };
 #if VGCODE_ENABLE_COG_AND_TOOL_MARKERS
     //
     // Segment weight
@@ -65,14 +57,6 @@ struct PathVertex
     //
     EMoveType type{ EMoveType::Noop };
     //
-    // Segment gcode line id
-    //
-    uint32_t gcode_id{ 0 };
-    //
-    // Segment layer id
-    //
-    uint32_t layer_id{ 0 };
-    //
     // Segment extruder id
     //
     uint8_t extruder_id{ 0 };
@@ -81,28 +65,22 @@ struct PathVertex
     //
     uint8_t color_id{ 0 };
     //
+    // Segment gcode line id
+    //
+    uint32_t gcode_id{ 0 };
+    //
+    // Segment layer id
+    //
+    uint32_t layer_id{ 0 };
+    //
     // Segment estimated times
     //
     std::array<float, TIME_MODES_COUNT> times{ 0.0f, 0.0f };
     //
-    // Layer duration in seconds
+    // Fan speed, temperature and the like, as a number in the MoveSettingsList that came with the vertex.
+    // See: Viewer::get_move_settings
     //
-    float layer_duration{ 0.0f };
-    //
-    // ORCA: Add Pressure Advance visualization support
-    // Pressure advance value
-    //
-    float pressure_advance{ 0.0f };
-    //
-    // ORCA: Add Acceleration visualization support
-    // Acceleration value
-    //
-    float acceleration{ 0.0f };
-    //
-    // ORCA: Add Jerk visualization support
-    // Jerk value
-    //
-    float jerk{ 0.0f };
+    uint32_t settings_id{ 0 };
 
     //
     // Return true if the segment is an extrusion move

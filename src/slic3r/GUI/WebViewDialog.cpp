@@ -67,23 +67,19 @@ namespace GUI {
 // OrcaCloud is a native pane of its own: the site refuses to be framed
 // (x-frame-options: DENY / CSP frame-ancestors 'none').
 static const char *const kCloudUrl = "https://cloud.orcaslicer.com";
-// #LeftBoard in resources/web/homepage/css/home.css is a 262px column plus a 1px right
+// .side in resources/web/home/css/home.css is a 392px column with its
 // border; the homepage keeps that width as the nav column while the cloud pane is open.
-static const int kLeftNavWidth = 220 + 1; // 1px border
+static const int kLeftNavWidth = 392;
 
-// The home page's strings (resources/web/homepage), keyed by their data-i18n and T() ids.
+// The home page's strings (resources/web/home), keyed by their data-i18n ids.
 static json home_page_strings()
 {
     return {
         {"login", _u8L("Login")},
-        // TRN Short badge on a recent project that was published (a published 3MF). Keep it about three letters long.
-        {"published_badge", _u8L("PUB")},
         {"not_signed_in", _u8L("Not signed in")},
         {"plugin_not_detected", _u8L("Bambu Network plug-in not detected. Click <a>here</a> to install it.")},
         {"log_out", _u8L("Log Out")},
-        {"recent", _u8L("Recent")},
         {"new_project", _u8L("New Project")},
-        {"create_new_project", _u8L("Create new project")},
         {"open_project", _u8L("Open Project")},
         {"recently_opened", _u8L("Recently opened")},
         {"clear_all", _u8L("Clear all")},
@@ -100,8 +96,9 @@ static json home_page_strings()
 
 WebViewPanel::WebViewPanel(wxWindow *parent)
         : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize)
+        , m_feed([this](const std::string& json) { RunScript(wxString::FromUTF8("window.postMessage(" + json + ")")); })
  {
-    m_home_url = file_url_from_path(boost::filesystem::path(resources_dir()) / "web/homepage/index.html");
+    m_home_url = file_url_from_path(boost::filesystem::path(resources_dir()) / "web/home/index.html");
     wxString strlang = wxGetApp().current_language_code_safe();
     if (strlang != "")
         m_home_url += "?lang=" + strlang;
@@ -285,7 +282,20 @@ WebViewPanel::WebViewPanel(wxWindow *parent)
 
     m_LoginUpdateTimer = nullptr;
     update_mode();
+    // Nobody looks at a minimized window, so the printers can be asked less often.
+    if (wxWindow* window = wxGetTopLevelParent(this))
+        window->Bind(wxEVT_ICONIZE, &WebViewPanel::OnIconize, this);
  }
+
+void WebViewPanel::OnIconize(wxIconizeEvent& evt)
+{
+    m_iconized = evt.IsIconized();
+    update_feed(IsShown());
+    evt.Skip();
+}
+
+void WebViewPanel::update_feed(bool shown) { m_feed.set_visible(shown && !m_iconized); }
+
 
 WebViewPanel::~WebViewPanel()
 {
@@ -308,6 +318,11 @@ void WebViewPanel::create_browser()
     // Created empty and loaded after the strings are added, so the first load already has them.
     m_browser = WebView::CreateWebView(this, wxEmptyString);
     m_browser->AddUserScript(wxString::FromUTF8(WebViewHostDialog::localized_strings_script(home_page_strings())));
+    m_browser->AddUserScript(wxString::FromUTF8(WebViewHostDialog::theme_user_script()));
+    m_browser->Bind(EVT_WEBVIEW_RECREATED, [this](wxCommandEvent&) {
+        // Not skipped on purpose, the page would be reloaded otherwise.
+        WebView::RunScript(m_browser, wxString::FromUTF8(WebViewHostDialog::theme_apply_script()));
+    });
     WebView::LoadUrl(m_browser, m_home_url);
     m_browser->Hide();
 }
@@ -602,6 +617,7 @@ bool WebViewPanel::Show(bool show)
 {
     if (show && std::exchange(m_reset_on_show, false))
         reset_browser();
+    update_feed(show);
     return wxPanel::Show(show);
 }
 
@@ -799,18 +815,7 @@ void WebViewPanel::SetLoginPanelVisibility(bool bshow)
     wxString strJS = wxString::Format("SetLoginPanelVisibility(%s)", bshow ? "true" : "false");
     RunScript(strJS);
 }
-void WebViewPanel::SendRecentList(int images)
-{
-    boost::property_tree::wptree req;
-    boost::property_tree::wptree data;
-    wxGetApp().mainframe->get_recent_projects(data, images);
-    req.put(L"sequence_id", "");
-    req.put(L"command", L"get_recent_projects");
-    req.put_child(L"response", data);
-    std::wostringstream oss;
-    pt::write_json(oss, req, false);
-    RunScript(wxString::Format("window.postMessage(%s)", oss.str()));
-}
+void WebViewPanel::SendRecentList() { m_feed.send_projects(); }
 
 void WebViewPanel::SendDesignStaffpick(bool on)
 {
@@ -948,7 +953,7 @@ void WebViewPanel::OnNavigationRequest(wxWebViewEvent& evt)
     BOOST_LOG_TRIVIAL(trace) << __FUNCTION__ << ": " << WebView::RedactUrl(evt.GetURL()).ToUTF8().data();
     const wxString &url = evt.GetURL();
     if (url.StartsWith("File://") || url.StartsWith("file://")) {
-        if (!url.Contains("/web/homepage/index.html")) {
+        if (!url.Contains("/web/home/index.html")) {
             auto file = wxURL::Unescape(wxURL(url).GetPath());
 #ifdef _WIN32
             if (file.StartsWith('/'))

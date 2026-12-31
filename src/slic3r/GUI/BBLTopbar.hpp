@@ -18,22 +18,7 @@ class wxMouseCaptureLostEvent;
 class wxMouseEvent;
 class wxWindow;
 
-class CenteredTitle : public wxControl
-{
-public:
-    CenteredTitle(wxWindow* parent);
-    void SetTitle(const wxString& title);
-
-    wxSize DoGetBestSize() const override;
-
-protected:
-#ifdef __WXMSW__
-    WXLRESULT MSWWindowProc(WXUINT nMsg, WXWPARAM wParam, WXLPARAM lParam) override;
-#endif
-
-private:
-    wxString m_title;
-};
+namespace Slic3r { namespace GUI { class ProjectTabBar; } }
 
 class BBLTopbar : public wxAuiToolBar
 {
@@ -69,7 +54,7 @@ public:
     void AddDropDownMenuItem(wxMenuItem* menu_item);
     wxMenu *GetTopMenu();
     wxMenu *GetCalibMenu();
-    void SetTitle(wxString title);
+    Slic3r::GUI::ProjectTabBar* project_tabs() { return m_project_tabs; }
     void SetMaximizedSize();
     void SetWindowSize();
 
@@ -97,8 +82,7 @@ private:
     wxMenu* m_file_menu;
     wxMenu m_calib_menu;
     
-    CenteredTitle*    m_title_ctrl { nullptr };
-    wxString          m_titleText;
+    Slic3r::GUI::ProjectTabBar* m_project_tabs { nullptr };
 
     
     wxAuiToolBarItem* m_undo_item;

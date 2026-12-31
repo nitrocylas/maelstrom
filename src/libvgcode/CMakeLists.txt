@@ -18,6 +18,7 @@ set(LIBVGCODE_SOURCES
 	include/ColorPrint.hpp
     include/ColorRange.hpp
     include/GCodeInputData.hpp
+    include/MoveSettings.hpp
     include/PathVertex.hpp
     include/Types.hpp
     include/Viewer.hpp
@@ -33,6 +34,7 @@ set(LIBVGCODE_SOURCES
 	src/GCodeInputData.cpp
 	src/Layers.hpp
 	src/Layers.cpp
+	src/MoveSettings.cpp
 	src/OpenGLUtils.hpp
 	src/OpenGLUtils.cpp
 	src/OptionTemplate.hpp

@@ -64,6 +64,11 @@ constexpr std::array<ShortcutInfo, size_t(Shortcut::Count)> shortcut_table = {{
     SHORTCUT(SaveProjectAs,     "save_project_as",    L("Save Project as"),                                      GLOBAL, { 'S', CTRL_SHIFT }),
     SHORTCUT(ImportModel,       "import_model",       L("Import geometry data from STL/STEP/3MF/OBJ/AMF files"), GLOBAL, { 'I', CTRL }),
     SHORTCUT(Publish3mf,        "publish_3mf",        L("Publish 3MF"),                                          GLOBAL, { 'E', CTRL_SHIFT }),
+    // Ctrl+Tab stays with the pages, these are a browser's other keys for its tabs.
+    SHORTCUT(NewProjectTab,     "new_project_tab",    L("New project tab"),                                      GLOBAL, { 'T', CTRL }),
+    SHORTCUT(CloseProjectTab,   "close_project_tab",  L("Close project tab"),                                    GLOBAL, { 'W', CTRL }),
+    SHORTCUT(NextProjectTab,    "next_project_tab",   L("Switch to the next project tab"),                       GLOBAL, { WXK_PAGEDOWN, CTRL }),
+    SHORTCUT(PreviousProjectTab, "previous_project_tab", L("Switch to the previous project tab"),                GLOBAL, { WXK_PAGEUP, CTRL }),
 
     // Slicing and printing
     SHORTCUT(SlicePlate,        "slice_plate",        L("Slice plate"),                                          GLOBAL, { 'R', CTRL }),

@@ -1,4 +1,5 @@
 #include "SideButton.hpp"
+#include "slic3r/GUI/Theme.hpp"
 #include "Label.hpp"
 
 #include <vector>
@@ -54,7 +55,7 @@ SideButton::SideButton(wxWindow* parent, wxString text, wxString icon, long stly
     background_color.append(0x009688, StateColor::Normal);
     background_color.setTakeFocusedAsHovered(false);
 
-    SetBottomColour(wxColour("#3B4446"));
+    SetBottomColour(::Slic3r::Theme::dark_colour(0x101B21));
 
     state_handler.attach({ &border_color, &text_color, &background_color });
     state_handler.update_binds();

@@ -1,4 +1,5 @@
 #include "libslic3r/libslic3r.h"
+#include "slic3r/GUI/Theme.hpp"
 #include "GCodeViewer.hpp"
 
 #include "libslic3r/BuildVolume.hpp"
@@ -43,6 +44,7 @@
 #include "libslic3r/Point.hpp"
 #include <math.h>
 #include "libvgcode/include/Viewer.hpp"
+#include "libvgcode/include/MoveSettings.hpp"
 #include "libvgcode/include/PathVertex.hpp"
 #include <cstddef>
 #include <cstring>
@@ -289,7 +291,7 @@ int GCodeViewer::SequentialView::ActualSpeedImguiWidget::plot(const char* label,
         const float y0 = y_range.first;
 
         const ImU32 grid_main_color = ImGui::GetColorU32(ImVec4(0.5f, 0.5f, 0.5f, 0.5f));
-        const ImU32 grid_secondary_color = ImGui::GetColorU32(ImVec4(0.0f, 150.f / 255.0f, 136.0f / 255.f, 0.5f)); // ORCA color with opacity
+        const ImU32 grid_secondary_color = ImGui::GetColorU32(ImGuiWrapper::to_ImVec4(to_rgba(ColorRGB::ORCA(), 0.5f))); // ORCA color with opacity
 
         // horizontal levels
         for (const auto& [level, color] : levels) {
@@ -309,7 +311,7 @@ int GCodeViewer::SequentialView::ActualSpeedImguiWidget::plot(const char* label,
 
         // profiile
         const ImU32 col_base = ImGui::GetColorU32(ImVec4(0.8f, 0.8f, 0.8f, 1.0f));
-        const ImU32 col_hovered = ImGui::GetColorU32(ImVec4(0.0f, 150.f / 255.0f, 136.0f / 255.f, 1.0f)); // ORCA color
+        const ImU32 col_hovered = ImGui::GetColorU32(ImGuiWrapper::COL_ORCA); // ORCA color
         for (int n = 0; n < values_count - 1; ++n) {
             const ImVec2 tp1(ImSaturate((data[n].pos - x0) * inv_scale_x), 1.0f - ImSaturate((data[n].speed - y0) * inv_scale_y));
             const ImVec2 tp2(ImSaturate((data[n + 1].pos - x0) * inv_scale_x), 1.0f - ImSaturate((data[n + 1].speed - y0) * inv_scale_y));
@@ -435,9 +437,9 @@ void GCodeViewer::SequentialView::Marker::render_position_window(const libvgcode
         ImGuiWrapper& imgui = *wxGetApp().imgui();
         // const Size cnv_size = wxGetApp().plater()->get_current_canvas3D()->get_canvas_size();
         imgui.set_next_window_pos(0.5f * static_cast<float>(canvas_width), static_cast<float>(canvas_height), ImGuiCond_Always, 0.5f, 1.0f);
-        ImGui::PushStyleColor(ImGuiCol_Button, ImGuiWrapper::COL_BUTTON_BACKGROUND);
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGuiWrapper::COL_BUTTON_ACTIVE);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGuiWrapper::COL_BUTTON_HOVERED);
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGuiWrapper::COL_ORCA);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGuiWrapper::COL_ORCA_DARK);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGuiWrapper::COL_ORCA_HOVER);
         ImGui::PushStyleColor(ImGuiCol_Border   , ImVec4(.0f,.0f,.0f,.0f));
         ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4(1.f,1.f,1.f,.6f));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * m_scale);
@@ -488,14 +490,14 @@ void GCodeViewer::SequentialView::Marker::render_position_window(const libvgcode
                     sprintf(detail_buf, "%s%s", _u8L("Flow: ").c_str(), NA_CSTR);
                 break;
             case libvgcode::EViewType::FanSpeed:
-                sprintf(detail_buf, "%s%.0f", _u8L("Fan: ").c_str(), vertex.fan_speed);
+                sprintf(detail_buf, "%s%.0f", _u8L("Fan: ").c_str(), viewer->get_move_settings(vertex).fan_speed);
                 break;
             case libvgcode::EViewType::Temperature:
-                sprintf(detail_buf, "%s%.0f", _u8L("Temperature: ").c_str(), vertex.temperature);
+                sprintf(detail_buf, "%s%.0f", _u8L("Temperature: ").c_str(), viewer->get_move_settings(vertex).temperature);
                 break;
             case libvgcode::EViewType::LayerTimeLinear:
             case libvgcode::EViewType::LayerTimeLogarithmic:
-                sprintf(detail_buf, "%s%.1f", _u8L("Layer Time: ").c_str(), vertex.layer_duration);
+                sprintf(detail_buf, "%s%.1f", _u8L("Layer Time: ").c_str(), viewer->get_layer_time(vertex));
                 break;
             case libvgcode::EViewType::Tool:
                 sprintf(detail_buf, "%s%d", _u8L("Tool: ").c_str(), vertex.extruder_id + 1);
@@ -504,13 +506,13 @@ void GCodeViewer::SequentialView::Marker::render_position_window(const libvgcode
                 sprintf(detail_buf, "%s%d", _u8L("Color: ").c_str(), vertex.color_id + 1);
                 break;
             case libvgcode::EViewType::Acceleration:
-                sprintf(detail_buf, "%s%.0f", _u8L("Acceleration: ").c_str(), vertex.acceleration);
+                sprintf(detail_buf, "%s%.0f", _u8L("Acceleration: ").c_str(), viewer->get_move_settings(vertex).acceleration);
                 break;
             case libvgcode::EViewType::Jerk:
-                sprintf(detail_buf, "%s%.1f", _u8L("Jerk: ").c_str(), vertex.jerk);
+                sprintf(detail_buf, "%s%.1f", _u8L("Jerk: ").c_str(), viewer->get_move_settings(vertex).jerk);
                 break;
             case libvgcode::EViewType::PressureAdvance:
-                sprintf(detail_buf, "%s%.4f", _u8L("PA: ").c_str(), vertex.pressure_advance);
+                sprintf(detail_buf, "%s%.4f", _u8L("PA: ").c_str(), viewer->get_move_settings(vertex).pressure_advance);
                 break;
             default:
                 detail_buf[0] = '\0';
@@ -560,17 +562,17 @@ void GCodeViewer::SequentialView::Marker::render_position_window(const libvgcode
             add_row(_u8L("Layer"), buff);
             sprintf(buff, ("%.1f " + _u8L("mm/s")).c_str(), vertex.feedrate);
             add_row(_u8L("Speed"), buff);
-            sprintf(buff, ("%.0f " + _u8L("mm/s²")).c_str(), vertex.acceleration);
+            sprintf(buff, ("%.0f " + _u8L("mm/s²")).c_str(), viewer->get_move_settings(vertex).acceleration);
             add_row(_u8L("Acceleration"), buff);
-            sprintf(buff, ("%.1f " + _u8L("mm/s")).c_str(), vertex.jerk);
+            sprintf(buff, ("%.1f " + _u8L("mm/s")).c_str(), viewer->get_move_settings(vertex).jerk);
             add_row(_u8L("Jerk"), buff);
             if (is_extrusion) sprintf(buff, ("%.3f " + _u8L("mm³/s")).c_str(), vertex.volumetric_rate()); else strcpy(buff, NA_CSTR);
             add_row(_u8L("Flow rate"), buff);
-            sprintf(buff, "%.0f %%", vertex.fan_speed);
+            sprintf(buff, "%.0f %%", viewer->get_move_settings(vertex).fan_speed);
             add_row(_u8L("Fan speed"), buff);
-            sprintf(buff, ("%.0f " + _u8L("\u2103" /* °C */)).c_str(), vertex.temperature);
+            sprintf(buff, ("%.0f " + _u8L("\u2103" /* °C */)).c_str(), viewer->get_move_settings(vertex).temperature);
             add_row(_u8L("Temperature"), buff);
-            sprintf(buff, "%.4f", vertex.pressure_advance);
+            sprintf(buff, "%.4f", viewer->get_move_settings(vertex).pressure_advance);
             add_row(_u8L("Pressure Advance"), buff);
             const float estimated_time = viewer->get_estimated_time_at(vertex_id);
             sprintf(buff, "%s (%.3fs)", get_time_dhms(estimated_time).c_str(), vertex.times[static_cast<size_t>(viewer->get_time_mode())]);
@@ -724,7 +726,7 @@ void GCodeViewer::SequentialView::Marker::render_position_window(const libvgcode
                     for (const ActualSpeedImguiWidget::Item& item : m_actual_speed_imgui_widget.data) {
                         const bool highlight = hover_id >= 0 && (counter == hover_id || counter == hover_id + 1);
                         ImGui::TableNextRow();
-                        const ImU32 row_bg_color = ImGui::GetColorU32(item.internal ? ImVec4(0.0f, 150.f / 255.0f, 136.0f / 255.f, 0.15f) : ImVec4(0.2f, 0.2f, 0.2f, 0.25f)); // ORCA
+                        const ImU32 row_bg_color = ImGui::GetColorU32(item.internal ? ImGuiWrapper::to_ImVec4(to_rgba(ColorRGB::ORCA(), 0.15f)) : ImVec4(0.2f, 0.2f, 0.2f, 0.25f)); // ORCA
                         ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, row_bg_color);
                         ImGui::TableSetColumnIndex(0);
                         sprintf(buff, "%.3f", item.pos);
@@ -755,8 +757,8 @@ void GCodeViewer::SequentialView::Marker::render_position_window(const libvgcode
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding  , 3.f * m_scale);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding   , ImVec2(2.f, 2.f) * m_scale);
         ImGui::PushStyleColor(ImGuiCol_Button            , ImVec4(0, 0, 0, 0));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered     , ImVec4(84 / 255.f, 84 / 255.f, 90 / 255.f, 1.f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive      , ImVec4(84 / 255.f, 84 / 255.f, 90 / 255.f, 1.f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered     , ImGui::ColorConvertU32ToFloat4(::Slic3r::Theme::to_abgr(::Slic3r::Theme::neutral(0x3A515B))));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive      , ImGui::ColorConvertU32ToFloat4(::Slic3r::Theme::to_abgr(::Slic3r::Theme::neutral(0x3A515B))));
          
         const float main_wnd_height = ImGui::GetWindowHeight();
         const float draw_start_y = main_wnd_height - draw_area_height - style.WindowPadding.y;
@@ -967,8 +969,8 @@ void GCodeViewer::SequentialView::GCodeWindow::render(float top, float bottom, f
         return ret;
     };
 
-    static const ImVec4 LINE_NUMBER_COLOR    = ImGuiWrapper::COL_ORANGE_LIGHT;
-    static const ImVec4 SELECTION_RECT_COLOR = ImGuiWrapper::COL_ORANGE_DARK;
+    static const ImVec4 LINE_NUMBER_COLOR    = ImGui::ColorConvertU32ToFloat4(::Slic3r::Theme::to_abgr(::Slic3r::Theme::active().quiet));
+    static const ImVec4 SELECTION_RECT_COLOR = ImGuiWrapper::COL_ORCA;
     static const ImVec4 COMMAND_COLOR        = {0.8f, 0.8f, 0.0f, 1.0f};
     static const ImVec4 PARAMETERS_COLOR     = { 1.0f, 1.0f, 1.0f, 1.0f };
     static const ImVec4 COMMENT_COLOR        = { 0.7f, 0.7f, 0.7f, 1.0f };
@@ -1359,7 +1361,7 @@ std::vector<int> GCodeViewer::get_plater_extruder()
 }
 
 //BBS: always load shell at preview
-void GCodeViewer::load_as_gcode(const GCodeProcessorResult& gcode_result, const Print& print, const std::vector<std::string>& str_tool_colors,
+void GCodeViewer::load_as_gcode(GCodeProcessorResult& gcode_result, const Print& print, const std::vector<std::string>& str_tool_colors,
                 const std::vector<std::string>& str_color_print_colors, const BuildVolume& build_volume,
                 const std::vector<BoundingBoxf3>& exclude_bounding_box, ConfigOptionMode mode, bool only_gcode)
 {
@@ -1412,12 +1414,18 @@ void GCodeViewer::load_as_gcode(const GCodeProcessorResult& gcode_result, const 
     wxGetApp().plater()->suppress_background_process(true);
     gcode_result.lock();
     //BBS: add safe check
-    if (gcode_result.moves.size() == 0) {
+    if (!gcode_result.has_moves()) {
         //result cleaned before slicing ,should return here
         BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << boost::format(": gcode result reset before, return directly!");
         gcode_result.unlock();
         wxGetApp().plater()->schedule_background_process();
         return;
+    }
+    try {
+        gcode_result.unpack_moves();
+    } catch (...) {
+        gcode_result.unlock();
+        throw;
     }
     m_plate_mass    = gcode_result.plate_mass;
     m_object_masses = gcode_result.object_masses;
@@ -1862,6 +1870,8 @@ void GCodeViewer::load_as_gcode(const GCodeProcessorResult& gcode_result, const 
     m_gcode_check_result = gcode_result.gcode_check_result;
 
     filament_printable_reuslt = gcode_result.filament_printable_reuslt;
+    // Everything from here on is drawn from the viewer's copy, and two of them fill a gigabyte each on a big plate.
+    gcode_result.pack_moves();
     //BBS: add mutex for protection of gcode result
     gcode_result.unlock();
     wxGetApp().plater()->schedule_background_process();
@@ -2687,7 +2697,7 @@ void GCodeViewer::enable_moves_slider(bool enable) const
 
 void GCodeViewer::update_moves_slider(bool set_to_max)
 {
-    if (m_gcode_result->moves.empty())
+    if (!m_gcode_result->has_moves())
         return;
 
     const libvgcode::Interval& range = m_viewer.get_view_enabled_range();
@@ -3452,7 +3462,7 @@ void GCodeViewer::render_all_plates_stats(const std::vector<const GCodeProcessor
     if (!show)
         return;
     for (auto gcode_result : gcode_result_list) {
-        if (gcode_result->moves.size() == 0)
+        if (!gcode_result->has_moves())
             return;
     }
     ImGuiWrapper& imgui = *wxGetApp().imgui();
@@ -3460,8 +3470,8 @@ void GCodeViewer::render_all_plates_stats(const std::vector<const GCodeProcessor
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * m_scale); // ORCA add window rounding to modernize / match style
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0, 10.0 * m_scale));
     ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4(1.0f, 1.0f, 1.0f, 0.6f));
-    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.00f, 0.68f, 0.26f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.00f, 0.68f, 0.26f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Header, ImGuiWrapper::COL_ORCA);
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImGuiWrapper::COL_ORCA);
     ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.42f, 0.42f, 0.42f, 1.00f));
     ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.93f, 0.93f, 0.93f, 1.00f));
     ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4(0.93f, 0.93f, 0.93f, 1.00f));
@@ -3773,7 +3783,7 @@ void GCodeViewer::render_legend_color_arr_recommen(float window_padding)
     auto link_text = [&](const std::string &label) {
         ImVec2 wiki_part_size = ImGui::CalcTextSize(label.c_str());
 
-        ImColor HyperColor = ImColor(0, 150, 136, 255).Value;
+        ImColor HyperColor = ImColor(ImGuiWrapper::COL_ORCA);
         ImGui::PushStyleColor(ImGuiCol_Text, HyperColor.Value);
         imgui.text(label.c_str());
         ImGui::PopStyleColor();
@@ -3799,7 +3809,7 @@ void GCodeViewer::render_legend_color_arr_recommen(float window_padding)
     auto link_text_set_to_optional = [&](const std::string &label) {
         ImVec2 wiki_part_size = ImGui::CalcTextSize(label.c_str());
 
-        ImColor HyperColor = ImColor(0, 150, 136, 255).Value;
+        ImColor HyperColor = ImColor(ImGuiWrapper::COL_ORCA);
         ImGui::PushStyleColor(ImGuiCol_Text, HyperColor.Value);
         imgui.text(label.c_str());
         ImGui::PopStyleColor();
@@ -4049,8 +4059,8 @@ void GCodeViewer::render_legend(float &legend_height, int canvas_width, int canv
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * m_scale); // ORCA add window rounding to modernize / match style
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0,0.0));
     ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4(1.0f,1.0f,1.0f,0.6f));
-    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.00f, 0.59f, 0.53f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.00f, 0.59f, 0.53f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Header, ImGuiWrapper::COL_ORCA);
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImGuiWrapper::COL_ORCA);
     ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.42f, 0.42f, 0.42f, 1.00f));
     ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.93f, 0.93f, 0.93f, 1.00f));
     ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4(0.93f, 0.93f, 0.93f, 1.00f));
@@ -4173,7 +4183,7 @@ void GCodeViewer::render_legend(float &legend_height, int canvas_width, int canv
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0 * m_scale, 0.0));
             ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(1.00f, 0.68f, 0.26f, 0.0f));
             ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(1.00f, 0.68f, 0.26f, 0.0f));
-            ImGui::PushStyleColor(ImGuiCol_BorderActive, ImVec4(0.00f, 0.59f, 0.53f, 1.00f));
+            ImGui::PushStyleColor(ImGuiCol_BorderActive, ImGuiWrapper::COL_ORCA);
             float max_height = 0.f;
             for (auto column_offset : columns_offsets) {
                 if (ImGui::CalcTextSize(column_offset.first.c_str()).y > max_height)
@@ -4390,8 +4400,8 @@ void GCodeViewer::render_legend(float &legend_height, int canvas_width, int canv
     ImGui::SameLine(window_padding * 2); // ORCA Ignores item spacing to get perfect window margins since since this part uses dummies for window padding
 
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(84 / 255.f, 84 / 255.f, 90 / 255.f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(84 / 255.f, 84 / 255.f, 90 / 255.f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(::Slic3r::Theme::to_abgr(::Slic3r::Theme::neutral(0x3A515B))));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(::Slic3r::Theme::to_abgr(::Slic3r::Theme::neutral(0x3A515B))));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding , ImVec2(2.f, 2.f) * m_scale);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f * m_scale); // ORCA Match button style with combo box
 
@@ -5640,9 +5650,9 @@ void GCodeViewer::push_combo_style()
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.3f));
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.0f, 0.0f, 0.0f, 0.3f));
     ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.0f, 0.0f, 0.0f, 0.8f));
-    ImGui::PushStyleColor(ImGuiCol_BorderActive, ImVec4(0.00f, 0.59f, 0.53f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.00f, 0.59f, 0.53f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.00f, 0.59f, 0.53f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_BorderActive, ImGuiWrapper::COL_ORCA);
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.f, 0.f, 0.f, 0.f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImGuiWrapper::COL_ORCA);
 }
 void GCodeViewer::pop_combo_style()
 {

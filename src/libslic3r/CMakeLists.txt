@@ -8,6 +8,7 @@ if(NOT DEFINED ORCA_CHECK_GCODE_PLACEHOLDERS)
 endif()
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/libslic3r_version.h.in ${CMAKE_CURRENT_BINARY_DIR}/libslic3r_version.h @ONLY)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/maelstrom_version.h.in ${CMAKE_CURRENT_BINARY_DIR}/maelstrom_version.h @ONLY)
 
 if (MINGW)
     add_compile_options(-Wa,-mbig-obj)
@@ -90,6 +91,8 @@ set(lisbslic3r_sources
     BeltGCode.cpp
     BeltGCode.hpp
     BeltPurge.cpp
+    InfillPurge.cpp
+    InfillPurge.hpp
     BeltSliceStrategy.cpp
     BeltSliceStrategy.hpp
     BeltTransform.cpp
@@ -210,6 +213,8 @@ set(lisbslic3r_sources
     TextureToColor/ColorUtils.hpp
     TextureToColor/ColorUtils.cpp
     Flow.cpp
+    FlushToDisk.cpp
+    FlushToDisk.hpp
     Flow.hpp
     FlushVolCalc.cpp
     FlushVolCalc.hpp
@@ -274,6 +279,8 @@ set(lisbslic3r_sources
     GCode/GCodeProcessor.hpp
     GCode/GCodeStatistics.cpp
     GCode/GCodeStatistics.hpp
+    GCode/PackedMoves.cpp
+    GCode/PackedMoves.hpp
     GCode/ElegooGCodeProcessorHelper.cpp
     GCode.hpp
     GCode/PchipInterpolatorHelper.cpp
@@ -492,11 +499,17 @@ set(lisbslic3r_sources
     Slicing.hpp
     Support/BeltFloorContext.cpp
     Support/BeltFloorContext.hpp
+    Support/HoneycombWalls.cpp
+    Support/HoneycombWalls.hpp
     Support/SupportCommon.cpp
     Support/SupportCommon.hpp
     Support/SupportLayer.hpp
     Support/SupportMaterial.cpp
     Support/SupportMaterial.hpp
+    Support/SlenderBranches.cpp
+    Support/SlenderBranches.hpp
+    Support/SupportNeighbours.cpp
+    Support/SupportNeighbours.hpp
     Support/SupportParameters.hpp
     Support/SupportSpotsGenerator.cpp
     Support/SupportSpotsGenerator.hpp
@@ -561,6 +574,8 @@ set(lisbslic3r_sources
     TriangulateWall.cpp
     TriangulateWall.hpp
     utils.cpp
+    Theme.cpp
+    Theme.hpp
     Utils.hpp
     VariableWidth.cpp
     VariableWidth.hpp
@@ -611,6 +626,7 @@ endif ()
 
 add_library(libslic3r STATIC ${lisbslic3r_sources}
     "${CMAKE_CURRENT_BINARY_DIR}/libslic3r_version.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/maelstrom_version.h"
     ${OpenVDBUtils_SOURCES})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${lisbslic3r_sources})
 
@@ -801,6 +817,8 @@ endif ()
 
 if (TARGET OpenVDB::openvdb)
     target_link_libraries(libslic3r PRIVATE OpenVDB::openvdb)
+    # OpenVDB brings it along, PackedMoves uses it directly
+    target_link_libraries(libslic3r PRIVATE Blosc::blosc)
 endif()
 
 if (SLIC3R_CAD)

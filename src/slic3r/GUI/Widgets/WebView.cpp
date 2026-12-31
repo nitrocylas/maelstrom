@@ -1,4 +1,5 @@
 #include "WebView.hpp"
+#include "libslic3r/Theme.hpp"
 #include "slic3r/GUI/Widgets/StateColor.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/Utils/MacDarkMode.hpp"
@@ -310,6 +311,26 @@ static wxString linux_user_agent()
 }
 #endif
 
+// The theme as CSS variables. Pages that come with the app use them, with the default theme as fallback.
+static wxString theme_variables_script()
+{
+    namespace Theme = Slic3r::Theme;
+    const Theme::Palette& theme = Theme::active();
+    const std::pair<const char*, Theme::Rgb> variables[]{
+        { "--mael-accent", theme.accent },       { "--mael-accent-hover", theme.accent_hover },
+        { "--mael-dark-page", theme.page },      { "--mael-dark-raised", theme.raised },
+        { "--mael-dark-sunken", theme.sunken },  { "--mael-dark-line", theme.line },
+        { "--mael-dark-text", theme.text },      { "--mael-dark-quiet", theme.quiet },
+    };
+    std::string set;
+    for (const auto& [name, rgb] : variables)
+        set += std::string("e.style.setProperty('") + name + "','" + Theme::to_hex(rgb) + "');";
+    // Websites get nothing from us. The root element may not exist yet when this runs.
+    return wxString::FromUTF8("(function(){if(location.protocol!=='file:'&&!/^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname))return;"
+                              "function apply(){var e=document.documentElement;if(!e)return false;" + set + "return true;}"
+                              "if(!apply()){var o=new MutationObserver(function(){if(apply())o.disconnect();});o.observe(document,{childList:true});}})();");
+}
+
 wxWebView* WebView::CreateWebView(wxWindow * parent, wxString const & url)
 {
 #if wxUSE_WEBVIEW_EDGE
@@ -405,6 +426,7 @@ wxWebView* WebView::CreateWebView(wxWindow * parent, wxString const & url)
 #ifndef __WIN32__
         });
 #endif
+        webView->AddUserScript(theme_variables_script());
         webView->EnableContextMenu(true);
     } else {
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ": failed. Use fake web view.";

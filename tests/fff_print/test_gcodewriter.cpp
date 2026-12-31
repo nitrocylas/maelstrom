@@ -2205,3 +2205,20 @@ TEST_CASE("A lifted travel that ends lower descends only at its destination", "[
     writer.travel_to_xyz(Vec3d(50.0, 50.0, target_z));
     CHECK(count_g1(writer.travel_to_xyz(Vec3d(50.0, 50.0, target_z), "", true)) == 1);
 }
+
+// Creality Print K2 projects guard their CFS start code with {if multicolor_method};
+// Maelstrom sets it so those projects slice and take the CFS branch. Each marker is looked for
+// on a line of its own: the settings dump at the end of the file holds every branch on one line.
+TEST_CASE("Creality multicolor_method start code takes the CFS branch", "[GCodeWriter]")
+{
+    const std::string gcode = Slic3r::Test::slice({ cube(20) }, {
+        { "gcode_flavor",        "klipper" },
+        { "machine_start_gcode", "{if multicolor_method}\n; CFS_BRANCH\n{else}\n; PLAIN_BRANCH\n{endif}\n"
+                                 "{if flush_into_skeleton}\n; SKELETON\n{else}\n; CHUTE\n{endif}\n" },
+        { "layer_height",        "0.2" },
+    });
+    CHECK(gcode.find("\n; CFS_BRANCH\n") != std::string::npos);
+    CHECK(gcode.find("\n; PLAIN_BRANCH\n") == std::string::npos);
+    CHECK(gcode.find("\n; CHUTE\n") != std::string::npos);
+    CHECK(gcode.find("\n; SKELETON\n") == std::string::npos);
+}

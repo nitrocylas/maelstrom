@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -882,4 +883,36 @@ TEST_CASE("Print validation rejects a mixed filament when the extruder of one of
     // Filaments 2 and 3, the components of filament 4, print on extruders 2 and 3.
     CHECK_THAT(validate_mixed_filament_cube(map_mode, colliding_extruder).string,
                Catch::Matchers::ContainsSubstring("extruder " + std::to_string(colliding_extruder)));
+}
+
+TEST_CASE("Every copy decides which nozzle can print a filament", "[ExclusionVolumes][MultiNozzle]")
+{
+    // The left nozzle stops at x 80, so the strip to the right of that is for the other one.
+    DynamicPrintConfig config = exclusion_config(BedExcludeVolumeMode::PerExtruder, "", {"", ""});
+    config.set_key_value("filament_diameter", new ConfigOptionFloats{1.75, 1.75});
+    config.set_key_value("filament_map_mode", new ConfigOptionEnum<FilamentMapMode>(fmmManual));
+    config.set_key_value("filament_map", new ConfigOptionInts{2, 2});
+    config.set_key_value("extruder_printable_area", new ConfigOptionPointsGroups{
+        {Vec2d(0., 0.), Vec2d(80., 0.), Vec2d(80., 100.), Vec2d(0., 100.)},
+        {Vec2d(0., 0.), Vec2d(100., 0.), Vec2d(100., 100.), Vec2d(0., 100.)},
+    });
+    const auto unprintable_for_left = [&config](const std::vector<Vec2d> &places) {
+        Model model;
+        ModelObject *object = model.add_object();
+        object->add_volume(make_cube(10., 10., 2.))->config.set("extruder", 1);
+        for (const Vec2d &place : places)
+            object->add_instance()->set_offset(Vec3d(place.x(), place.y(), 0.));
+        Print print;
+        print.apply(model, config);
+        print.process();
+        const std::vector<std::set<int>> unprintable = print.get_geometric_unprintable_filaments();
+        REQUIRE(unprintable.size() == 2);
+        CHECK(unprintable[1].empty());
+        return unprintable[0].count(0) == 1;
+    };
+    const Vec2d both(40., 40.), right_only(86., 40.);
+    CHECK_FALSE(unprintable_for_left({both}));
+    CHECK(unprintable_for_left({right_only}));
+    CHECK(unprintable_for_left({right_only, both}));
+    CHECK(unprintable_for_left({both, right_only}));
 }

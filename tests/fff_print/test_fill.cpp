@@ -38,6 +38,7 @@
 #include "libslic3r/Fill/Fill.hpp"
 #include "libslic3r/Fill/FillAdaptive.hpp"
 #include "libslic3r/Fill/FillGyroid.hpp"
+#include "libslic3r/Fill/FillRectilinear.hpp"
 #include "libslic3r/Fill/AdaptiveInfillField.hpp"
 #include "libslic3r/Flow.hpp"
 #include "libslic3r/Geometry.hpp"
@@ -1388,6 +1389,67 @@ TEST_CASE("Multiline infill of an object matches the infill of a larger object w
     }
 }
 
+TEST_CASE("Maelstrom infill lays the asked amount of plastic and never two parallel lines on top of each other", "[Fill]")
+{
+    const double spacing = 0.45;
+    const float  density = GENERATE(0.1f, 0.2f, 0.4f);
+    const ExPolygon square{ Points{ Point::new_scale(0., 0.), Point::new_scale(150., 0.), Point::new_scale(150., 150.), Point::new_scale(0., 150.) } };
+    double length = 0.;
+    size_t layers = 0;
+    for (double z = 0.2; z < spacing * 9. / density; z += 0.6, ++layers) {
+        CAPTURE(density, z);
+        std::unique_ptr<Fill> filler(Fill::new_from_type("maelstrom"));
+        REQUIRE(filler);
+        filler->spacing     = spacing;
+        filler->angle       = float(M_PI / 4.);
+        filler->fixed_angle = true;
+        filler->z           = z;
+        filler->set_bounding_box(get_extents(square.contour));
+        FillParams params;
+        params.density           = density;
+        params.dont_adjust       = true;
+        params.anchor_length     = 0.f;
+        params.anchor_length_max = 0.f;
+        Surface surface(stInternal, square);
+
+        // Direction (degrees) and place across it of every line.
+        std::vector<std::pair<int, double>> lines;
+        for (const Polyline &path : filler->fill_surface(&surface, params))
+            for (const Line &line : path.lines()) {
+                length += unscale<double>(line.length());
+                if (line.length() < scale_(5.))
+                    continue;
+                const int    degrees = (int(std::lround(Geometry::rad2deg(line.direction()))) + 180) % 180;
+                const double turn    = Geometry::deg2rad(double(degrees));
+                const Vec2d  middle  = unscale(line.midpoint());
+                lines.emplace_back(degrees, middle.y() * std::cos(turn) - middle.x() * std::sin(turn));
+            }
+        REQUIRE(lines.size() > 9);
+        std::sort(lines.begin(), lines.end());
+        double closest = 1e9;
+        for (size_t i = 1; i < lines.size(); ++i)
+            if (lines[i].first == lines[i - 1].first)
+                closest = std::min(closest, lines[i].second - lines[i - 1].second);
+        CHECK(closest > spacing - 0.05);
+    }
+    const double plastic = length * spacing / (double(layers) * 150. * 150.);
+    CHECK(plastic == Catch::Approx(density).epsilon(0.07));
+}
+
+TEST_CASE("Maelstrom infill leans no more than a layer can carry", "[Fill]")
+{
+    const double line = 0.45, period = GENERATE(10., 27., 40.), layer = 0.2;
+    double last = FillMaelstrom::lean_offset(0., period, line);
+    for (double z = 0.; z < 2. * period; z += layer) {
+        const double here = FillMaelstrom::lean_offset(z, period, line);
+        CAPTURE(period, z, here);
+        CHECK(std::abs(here - last) <= layer + EPSILON);
+        CHECK(here >= line - EPSILON);                    // clear of the upright line
+        CHECK(period - 2. * here >= line - EPSILON);      // and of the neighbour that leans the other way
+        last = here;
+    }
+}
+
 TEST_CASE("Gyroid infill of an object matches the infill of a larger object with the same center", "[Fill]")
 {
     const bool   optimized = GENERATE(false, true);
@@ -2414,6 +2476,7 @@ TEST_CASE("Infill lines do not end where the rings of the pattern start", "[Fill
          {ipTriangles, AdaptiveInfillMode::Disabled, false, 2},
          {ipStars, AdaptiveInfillMode::Disabled, false, 2},
          {ipCubic, AdaptiveInfillMode::Disabled, false, 2},
+         {ipMaelstrom, AdaptiveInfillMode::Disabled, false, 2},
          {ipCrossHatch, AdaptiveInfillMode::Disabled, false, 2},
          {ipHilbertCurve, AdaptiveInfillMode::Disabled, false, 2}}));
     const int   multiline = GENERATE(1, 2, 3);
@@ -2700,4 +2763,56 @@ TEST_CASE("Gap fill of a fill that keeps its order prints after the extrusions i
     INFO(pattern << " on " << Slic3r::Test::mesh_names.at(mesh));
     REQUIRE(gap_fills > 0);
     CHECK(before == 0);
+}
+
+// A 4 mm wall that gets thinner at 10 mm, like the step in the cover frames: the layers under the step turn solid.
+static TriangleMesh stepped_wall()
+{
+    TriangleMesh wall = make_cube(100., 4., 10.);
+    TriangleMesh top  = make_cube(100., 2., 5.);
+    top.translate(0.f, 0.f, 10.f);
+    wall.merge(top);
+    return wall;
+}
+
+TEST_CASE("Solid infill of a thin wall crosses the gap over sparse infill", "[Fill][ThinWall]")
+{
+    auto config = DynamicPrintConfig::full_print_config();
+    config.set_deserialize_strict({{"wall_loops", 2}, {"sparse_infill_density", "15%"}, {"sparse_infill_pattern", "grid"},
+                                   {"minimum_sparse_infill_area", 0}, {"top_shell_layers", 5}, {"bottom_shell_layers", 3},
+                                   {"internal_solid_infill_pattern", "monotonic"}, {"detect_narrow_internal_solid_infill", 1},
+                                   {"layer_height", 0.2}, {"initial_layer_print_height", 0.2}});
+    Print print;
+    Model model;
+    Slic3r::Test::init_print({stepped_wall()}, print, model, config);
+    print.process();
+
+    const double long_line = scale_(20.);
+    size_t over_sparse = 0, along_over_solid = 0;
+    for (const Layer *layer : print.objects().front()->layers()) {
+        if (layer->lower_layer == nullptr)
+            continue;
+        const auto has_type = [](const Layer *l, SurfaceType type) {
+            return std::any_of(l->regions().begin(), l->regions().end(), [type](const LayerRegion *r) { return !r->fill_surfaces.filter_by_type(type).empty(); });
+        };
+        if (!has_type(layer, stInternalSolid) || has_type(layer, stInternal))
+            continue;
+        double longest = 0.;
+        for (const LayerRegion *region : layer->regions()) {
+            const ExtrusionEntityCollection fills = region->fills.flatten();
+            for (const ExtrusionEntity *entity : fills.entities)
+                if (entity->role() == erSolidInfill)
+                    for (const Line &line : entity->as_polyline().lines())
+                        longest = std::max(longest, line.length());
+        }
+        INFO("z " << layer->print_z);
+        if (has_type(layer->lower_layer, stInternal)) {
+            ++over_sparse;
+            CHECK(longest < long_line);
+        } else if (longest > long_line)
+            ++along_over_solid;
+    }
+    CHECK(over_sparse > 0);
+    // Resting on solid, the narrow strip keeps its quicker lines along the wall.
+    CHECK(along_over_solid > 0);
 }

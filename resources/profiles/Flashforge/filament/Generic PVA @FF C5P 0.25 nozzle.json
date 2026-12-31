@@ -1,0 +1,47 @@
+{
+	"type": "filament",
+	"name": "Generic PVA @FF C5P 0.25 nozzle",
+	"inherits": "Generic PVA @FF C5P",
+	"from": "system",
+	"setting_id": "v5MiTcr7IPvbO43S",
+	"instantiation": "true",
+	"cool_plate_temp": [
+		"35"
+	],
+	"cool_plate_temp_initial_layer": [
+		"35"
+	],
+	"filament_flow_ratio": [
+		"0.98"
+	],
+	"filament_max_volumetric_speed": [
+		"2.8"
+	],
+	"filament_settings_id": [
+		"Generic PVA @FF C5P 0.25 nozzle"
+	],
+	"nozzle_temperature": [
+		"220"
+	],
+	"nozzle_temperature_initial_layer": [
+		"220"
+	],
+	"slow_down_min_speed": [
+		"15"
+	],
+	"pressure_advance": [
+		"0.1"
+	],
+	"support_material_interface_fan_speed": [
+		"-1"
+	],
+	"textured_cool_plate_temp": [
+		"35"
+	],
+	"textured_cool_plate_temp_initial_layer": [
+		"35"
+	],
+	"compatible_printers": [
+		"Flashforge Creator 5 Pro 0.25 nozzle"
+	]
+}

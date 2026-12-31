@@ -346,6 +346,7 @@ static t_config_enum_values s_keys_map_InfillPattern {
     { "tpmsd", ipTpmsD },
     { "tpmsfk", ipTpmsFK },
     { "gyroid", ipGyroid },
+    { "maelstrom", ipMaelstrom },
     { "concentric", ipConcentric },
     { "spiralinset", ipSpiralInset },
     { "hilbertcurve", ipHilbertCurve },
@@ -467,6 +468,7 @@ static t_config_enum_values s_keys_map_SupportMaterialPattern {
     { "lightning",          smpLightning },
     { "default",            smpDefault},
     { "hollow",               smpNone},
+    { "honeycomb-walls",    smpHoneycombWalls },
 };
 CONFIG_OPTION_ENUM_DEFINE_STATIC_MAPS(SupportMaterialPattern)
 
@@ -3846,6 +3848,7 @@ void PrintConfigDef::init_fff_params()
     def->enum_values.push_back("tpmsd");
     def->enum_values.push_back("tpmsfk");
     def->enum_values.push_back("gyroid");
+    def->enum_values.push_back("maelstrom");
     def->enum_values.push_back("concentric");
     def->enum_values.push_back("hilbertcurve");
     def->enum_values.push_back("archimedeanchords");
@@ -3872,6 +3875,7 @@ void PrintConfigDef::init_fff_params()
     def->enum_labels.push_back(L("TPMS-D"));
     def->enum_labels.push_back(L("TPMS-FK"));
     def->enum_labels.push_back(L("Gyroid"));
+    def->enum_labels.push_back(L("Maelstrom"));
     def->enum_labels.push_back(L("Concentric"));
     def->enum_labels.push_back(L("Hilbert Curve"));
     def->enum_labels.push_back(L("Archimedean Chords"));
@@ -6177,7 +6181,7 @@ void PrintConfigDef::init_fff_params()
     def->tooltip = L("Experimental feature: Retraction length before cutting off during filament change.");
     def->mode = comDevelop;
     def->min = 10;
-    def->max = 18;
+    def->max = 30; // 18 is Bambu's limit. Creality's own K2 0.4 profile pulls back 30, and a lower one rejects it
     def->set_default_value(new ConfigOptionFloats {18});
 
     def = this->add("long_retractions_when_ec", coBools);
@@ -7564,7 +7568,10 @@ void PrintConfigDef::init_fff_params()
                      "For other support types, the Default option is the Rectilinear pattern.\n\n"
                      "NOTE: For Organic supports, the two walls are supported only with the Hollow/Default base pattern. "
                      "The Lightning base pattern is supported only by Tree Slim/Strong/Hybrid supports. "
-                     "For the other support types, the Rectilinear will be used instead of Lightning.");
+                     "For the other support types, the Rectilinear will be used instead of Lightning.\n\n"
+                     "Honeycomb walls prints thin upright walls in a honeycomb that lines up from layer to layer, "
+                     "with the base pattern spacing as the size of a cell. It is light, snaps off, and a nozzle "
+                     "swapped in without a prime tower can prime into it. Normal supports only; tree supports use Honeycomb.");
     def->enum_keys_map = &ConfigOptionEnum<SupportMaterialPattern>::get_enum_values();
     def->enum_values.push_back("default");
     def->enum_values.push_back("rectilinear");
@@ -7572,12 +7579,14 @@ void PrintConfigDef::init_fff_params()
     def->enum_values.push_back("honeycomb");
     def->enum_values.push_back("lightning");
     def->enum_values.push_back("hollow");
+    def->enum_values.push_back("honeycomb-walls");
     def->enum_labels.push_back(L("Default"));
     def->enum_labels.push_back(L("Rectilinear"));
     def->enum_labels.push_back(L("Rectilinear grid"));
     def->enum_labels.push_back(L("Honeycomb"));
     def->enum_labels.push_back(L("Lightning"));
     def->enum_labels.push_back(L("Hollow"));
+    def->enum_labels.push_back(L("Honeycomb walls"));
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionEnum<SupportMaterialPattern>(smpDefault));
 
@@ -8493,21 +8502,46 @@ void PrintConfigDef::init_fff_params()
     def = this->add("flush_into_infill", coBool);
     def->category = L("Flush options");
     def->label = L("Flush into objects' infill");
-    def->tooltip = L("Purging after filament change will be done inside objects\' infills. This may lower the amount of waste and decrease the print time. If the walls are printed with transparent filament, the mixed color infill will be visible. It will not take effect unless the prime tower is enabled.");
+    def->tooltip = L("Purging after filament change will be done inside objects\' infills. This may lower the amount of waste and decrease the print time. If the walls are printed with transparent filament, the mixed color infill will be visible. "
+        "Without a prime tower the nozzle is primed in infill deep inside the objects instead, see the depth below.");
+    def->set_default_value(new ConfigOptionBool(false));
+
+    // Maelstrom: printers with a nozzle per colour need only a small prime after a swap, and a tall thin tower
+    // can be knocked over; this keeps that prime out of sight instead.
+    def = this->add("flush_into_infill_depth", coFloat);
+    def->category = L("Flush options");
+    def->label = L("Depth of infill flushed into");
+    def->tooltip = L("With no prime tower, only infill at least this far from every outside face of the object, "
+        "the sides, the top and the bottom, is printed by the nozzle that was just changed to. Infill lines that come "
+        "closer are split and print as usual. A part thinner than twice this depth has nowhere to take the purge.");
+    def->sidetext = "mm";
+    def->min = 0;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionFloat(3));
+
+    // Maelstrom: thin parts like console covers have no infill that deep, but one face of them is never seen.
+    def = this->add("purge_zone", coBool);
+    def->category = L("Flush options");
+    def->label = L("Purge zone");
+    def->tooltip = L("Set this on a modifier to let the prime after a nozzle change go into the sparse and internal "
+        "solid infill inside it, however close to the outside it is. Place it against a face no one sees, away from "
+        "the visible ones. Used only with no prime tower and flush into objects' infill on.");
+    def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionBool(false));
 
     def = this->add("flush_into_support", coBool);
     def->category = L("Flush options");
     def->label = L("Flush into objects' support");
-    def->tooltip = L("Purging after filament change will be done inside objects\' support. This may lower the amount of waste and decrease the print time. It will not take effect unless a prime tower is enabled.");
+    def->tooltip = L("Purging after filament change will be done inside objects\' support. This may lower the amount of waste and decrease the print time. "
+        "With no prime tower only the support body is used, never its interface. "
+        "With a prime tower it only works on printers that purge in the tower.");
     def->set_default_value(new ConfigOptionBool(true));
 
     def = this->add("flush_into_objects", coBool);
     def->category = L("Flush options");
     def->label = L("Flush into this object");
     def->tooltip = L("This object will be used to purge the nozzle after a filament change to save filament and decrease the print time. "
-        "Colors of the objects will be mixed as a result. "
-        "It will not take effect unless the prime tower is enabled.");
+        "Colors of the objects will be mixed as a result.");
     def->set_default_value(new ConfigOptionBool(false));
 
     // Internal marker (not shown in any settings tab): identifies the auto-generated
@@ -9764,6 +9798,9 @@ void PrintConfigDef::handle_legacy(t_config_option_key &opt_key, std::string &va
     //BBS: handle legacy options
     if (opt_key == "curr_bed_type" && value == "SuperTack Plate") {
         value = "Supertack Plate";
+    } else if (opt_key == "raft_first_layer_expansion" && value == "-1") {
+        // Our P1S projects carry this. It is out of range here, and slicing one as saved stopped at it.
+        value = "2";
     } else if (opt_key == "enable_wipe_tower") {
         opt_key = "enable_prime_tower";
     } else if (opt_key == "wipe_tower_width") {
@@ -10522,7 +10559,18 @@ t_config_option_keys DynamicPrintConfig::normalize_fdm_2(int num_objects, int us
             //ept_opt->value = false;
         }
 
-        if (ept_opt->value) {
+        // Maelstrom: with no tower the nozzles prime in the support, so its layers have to line up with the part's
+        // for the same reason they have to line up with a tower's.
+        const auto is_on = [this](const char *key) {
+            const auto *opt = this->option<ConfigOptionBool>(key);
+            return opt != nullptr && opt->value;
+        };
+        const auto *support_filament  = this->option<ConfigOptionInt>("support_filament");
+        const bool  primes_in_support = used_filaments > 1 && is_on("flush_into_support")
+            && (support_filament == nullptr || support_filament->value == 0)
+            && (ps_opt == nullptr || ps_opt->value != PrintSequence::ByObject);
+
+        if (ept_opt->value || primes_in_support) {
             if (islh_opt) {
                 if (islh_opt->value) {
                     islh_opt->value = false;
@@ -11651,7 +11699,7 @@ std::vector<int> DynamicPrintConfig::update_values_to_printer_extruders(DynamicP
     std::vector<int> variant_index;
     int variant_count = extruder_count;
 
-    BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", Line %1%: extruder_count %2%, extruder_nozzle_volume_count %3%")%__LINE__ %extruder_count %extruder_nozzle_volume_count;
+    BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << boost::format(", Line %1%: extruder_count %2%, extruder_nozzle_volume_count %3%")%__LINE__ %extruder_count %extruder_nozzle_volume_count;
 
     auto opt_extruder_type = dynamic_cast<const ConfigOptionEnumsGeneric*>(printer_config.option("extruder_type"));
     auto opt_nozzle_volume_type = dynamic_cast<const ConfigOptionEnumsGeneric*>(printer_config.option("nozzle_volume_type"));

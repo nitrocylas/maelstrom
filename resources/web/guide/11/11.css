@@ -9,16 +9,16 @@
 }
 
 
-#EarthIcon img
-{
-	width: 40%;
-	min-width: 100px;
-}
-
+/* A mask, so the globe takes the theme color */
 #EarthIcon
 {
+	width: 160px;
+	height: 160px;
+	flex-shrink: 0;
 	margin-bottom: 20px;
-	text-align: center;
+	background: var(--mael-accent, #B8505A);
+	-webkit-mask: url("earth.png") center / contain no-repeat;
+	mask: url("earth.png") center / contain no-repeat;
 }
 
 #RegionList
@@ -44,13 +44,13 @@
 
 .RegionSelected
 {
-	background-color:#009688;
+	background-color:var(--mael-accent, #B8505A);
 	color: #fff;
 }
 
 .RegionSelected:hover
 {
-	background-color:#009688;
+	background-color:var(--mael-accent, #B8505A);
 	color: #fff;	
 }
 

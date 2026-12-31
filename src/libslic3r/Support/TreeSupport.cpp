@@ -35,6 +35,7 @@
 #include "Print.hpp"
 #include "ShortestPath.hpp"
 #include "SupportCommon.hpp"
+#include "SupportNeighbours.hpp"
 #include "TreeSupportCommon.hpp"
 #include "TreeSupport.hpp"
 #include "TreeSupport3D.hpp"
@@ -80,6 +81,9 @@
 #define TAU (2.0 * M_PI)
 #define NO_INDEX (std::numeric_limits<unsigned int>::max())
 #define USE_SUPPORT_3D 0
+
+// How far the strip around the bed goes that branches keep out of, in mm. No part reaches past it.
+static constexpr double OFF_BED_WIDTH = 500.;
 
 //#define SUPPORT_TREE_DEBUG_TO_SVG
 
@@ -698,7 +702,19 @@ TreeSupport::TreeSupport(PrintObject& object, const SlicingParameters &slicing_p
     m_machine_border.contour = get_bed_shape_with_excluded_area(*m_print_config);
     Vec3d plate_offset       = m_object->print()->get_plate_origin();
     // align with the centered object in current plate (may not be the 1st plate, so need to add the plate offset)
-    m_machine_border.translate(Point(scale_(plate_offset(0)), scale_(plate_offset(1))) - m_object->instances().front().shift);
+    const Polygon bed = m_machine_border.contour;
+    const Point   plate_origin(scale_(plate_offset(0)), scale_(plate_offset(1)));
+    m_machine_border.translate(plate_origin - m_object->instances().front().shift);
+    // All copies get the same trees, so these have to stay on the bed under every one of them.
+    for (size_t copy = 1; copy < m_object->instances().size(); ++copy) {
+        Polygon under_copy = bed;
+        under_copy.translate(plate_origin - m_object->instances()[copy].shift);
+        const Polygons shared = intersection(Polygons{m_machine_border.contour}, Polygons{under_copy});
+        if (!shared.empty())
+            m_machine_border.contour = shared.front();
+    }
+    if (!m_object->support_keep_out().empty())
+        m_machine_border.contour = own_side_of_bed(m_machine_border.contour, m_object->support_keep_out());
     top_z_distance                            = m_object_config->support_top_z_distance.value;
     if (top_z_distance > EPSILON) top_z_distance = std::max(top_z_distance, float(m_slicing_params.min_layer_height));
 #ifdef SUPPORT_TREE_DEBUG_TO_SVG
@@ -1573,13 +1589,18 @@ void TreeSupport::generate_toolpaths()
             raft_areas.push_back(expoly);
     }
 
+    // The raft ends at the edge of the bed, but never before the part that stands on it.
     raft_areas = offset_ex(raft_areas, scale_(object_config.raft_first_layer_expansion));
+    if (m_raft_layers > 0 && !diff_ex(raft_areas, m_machine_border).empty()) {
+        raft_areas = intersection_ex(raft_areas, offset_ex(m_machine_border, -scaled<float>(0.5 * support_extrusion_width)));
+        append(raft_areas, m_object->layers().empty() ? ExPolygons{} : m_object->layers().front()->lslices);
+        raft_areas = union_ex(raft_areas);
+    }
 
     size_t layer_nr = 0;
     for (; layer_nr < m_slicing_params.base_raft_layers; layer_nr++) {
         SupportLayer *ts_layer = m_object->get_support_layer(layer_nr);
-        coordf_t expand_offset = (layer_nr == 0 ? m_object_config->raft_first_layer_expansion.value : 0.);
-        auto raft_areas1 = offset_ex(raft_areas, scale_(expand_offset));
+        ExPolygons raft_areas1 = raft_areas;
 
         Flow support_flow = Flow(support_extrusion_width, ts_layer->height, nozzle_diameter);
         Fill* filler_raft = Fill::new_from_type(ipRectilinear);
@@ -1918,9 +1939,9 @@ void TreeSupport::generate()
     create_tree_support_layers();
     m_ts_data = m_object->alloc_tree_support_preview_cache();
     m_ts_data->is_slim = is_slim;
-    // // get the ring of outside plate
-    // auto tmp= diff_ex(offset_ex(m_machine_border, scale_(100)), m_machine_border);
-    // if (!tmp.empty()) m_ts_data->m_machine_border = tmp[0];
+    // Branches are cut off at the edge of the bed when they are drawn, so they have to be led around it before.
+    if (m_object->trees_may_reach_bed_edge() && !m_machine_border.contour.empty())
+        m_ts_data->off_bed = diff_ex(offset_ex(m_machine_border, scaled<float>(OFF_BED_WIDTH)), ExPolygons{ m_machine_border });
 
     std::vector<TreeSupport3D::SupportElements> move_bounds(m_highest_overhang_layer + 1);
     profiler.stage_start(STAGE_GENERATE_CONTACT_NODES);
@@ -2854,8 +2875,6 @@ void TreeSupport::draw_circles()
     }
 }
 
-double SupportNode::diameter_angle_scale_factor;
-
 void TreeSupport::drop_nodes()
 {
     const PrintObjectConfig &config = m_object->config();
@@ -2872,7 +2891,7 @@ void TreeSupport::drop_nodes()
     const bool support_on_buildplate_only = config.support_on_build_plate_only.value;
     const bool has_belt_floor = std::abs(m_slicing_params.belt_floor_shear_factor) > EPSILON;
     const size_t bottom_interface_layers = number_of_support_interface_bottom_layers(config);
-    SupportNode::diameter_angle_scale_factor = diameter_angle_scale_factor;
+    m_ts_data->diameter_angle_scale_factor   = diameter_angle_scale_factor;
     float        DO_NOT_MOVER_UNDER_MM       = is_slim ? 0 : 5;                     // do not move contact points under 5mm
 
     auto get_max_move_dist = [this, tan_angle, support_extrusion_width](const SupportNode *node, int power = 1) {
@@ -3913,7 +3932,7 @@ void TreeSupport::insert_dropped_node(std::vector<SupportNode*>& nodes_layer, Su
 }
 
 TreeSupportData::TreeSupportData(const PrintObject &object, coordf_t xy_distance, coordf_t radius_sample_resolution)
-    : m_xy_distance(xy_distance), m_radius_sample_resolution(radius_sample_resolution)
+    : m_keep_out(object.support_keep_out()), m_xy_distance(xy_distance), m_radius_sample_resolution(radius_sample_resolution)
 {
     branch_scale_factor = tan(object.config().tree_support_branch_angle.value * M_PI / 180.);
     clear_nodes();
@@ -3990,7 +4009,7 @@ SupportNode* TreeSupportData::create_node(const Point position, const int distan
 {
     // this function may be called from multiple threads, need to lock
     m_mutex.lock();
-    std::unique_ptr<SupportNode> node = std::make_unique<SupportNode>(position, distance_to_top, obj_layer_nr, support_roof_layers_below, to_buildplate, parent, print_z_, height_, dist_mm_to_top_, radius_);
+    std::unique_ptr<SupportNode> node = std::make_unique<SupportNode>(position, distance_to_top, obj_layer_nr, support_roof_layers_below, to_buildplate, parent, print_z_, height_, dist_mm_to_top_, radius_, diameter_angle_scale_factor);
     SupportNode* raw_ptr = node.get();
     contact_nodes.emplace_back(std::move(node));
     m_mutex.unlock();
@@ -4023,7 +4042,13 @@ const ExPolygons& TreeSupportData::calculate_collision(const RadiusLayerPair& ke
 
     ExPolygons collision_areas = offset_ex(m_layer_outlines[key.layer_nr], scale_(key.radius+m_xy_distance));
     collision_areas = expolygons_simplify(collision_areas, scale_(m_radius_sample_resolution));
-    // collision_areas.emplace_back(m_machine_border);
+    // Radius 0 is asked for to see whether a branch lands on the model, and nothing can stand on a neighbour's side or
+    // beside the bed.
+    if (key.radius > 0. && !(m_keep_out.empty() && off_bed.empty())) {
+        append(collision_areas, offset_ex(m_keep_out, scale_(key.radius)));
+        append(collision_areas, offset_ex(off_bed, scale_(key.radius)));
+        collision_areas = union_ex(collision_areas);
+    }
     const auto ret = m_collision_cache.insert({ key, std::move(collision_areas) });
     return ret.first->second;
 }

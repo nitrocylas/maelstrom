@@ -13,8 +13,6 @@
 <script type="text/javascript" src="../include/json2.js"></script>	
 <script type="text/javascript" src="../include/globalapi.js"></script>	
 
-<link rel="stylesheet" type="text/css" href="../include/swiper/swiper-bundle.min.css" />
-<script type="text/javascript" src="../include/swiper/swiper-bundle.min.js"></script>
 <script type="text/javascript" src="../include/i18n.js"></script>		
 	
 <script type="text/javascript" src="js/home.js"></script>
@@ -103,31 +101,37 @@
 
 <div id="RightBoard">
 <div id="ContentBoard" class="thin-scroll" board="recent">
-    <div style="height: 14px;"></div>	
+	<header id="Hero">
+		<svg class="HeroMark" viewBox="0 0 256 256" aria-hidden="true">
+			<path d="M128.0 20.0L204.2 64.0Q221.5 74.0 213.0 92.1L190.2 140.9Q181.7 159.0 164.4 169.0L128.0 190.0"/>
+			<path d="M221.5 182.0L145.3 226.0Q128.0 236.0 116.6 219.6L85.7 175.4Q74.3 159.0 74.3 139.0L74.3 97.0"/>
+			<path d="M34.5 182.0L34.5 94.0Q34.5 74.0 54.4 72.3L108.1 67.7Q128.0 66.0 145.3 76.0L181.7 97.0"/>
+			<circle cx="128" cy="128" r="20"/>
+		</svg>
+		<h1>Maelstrom</h1>
+	</header>
 	<div id="MenuArea">
-<!--		<div class="MenuItem" onClick="OnClickModelDepot()">
-			<div class="MenuIcon"><img src="img/i6.png"></div>
-			<div>
-				<div class="trans TextS1" tid="t90">3D Model</div>
-				<div class="MenuDesc trans"  tid="t91">Download 3D Models</div>
-			</div>
-		</div>	-->	
-		<div class="MenuItem" onClick="OnClickNewProject()">
-			<div class="MenuIcon"><img src="img/i4.png"></div>
-			<div>
-				<div class="TextS1" data-i18n="new_project">New Project</div>
-				<div class="MenuDesc" data-i18n="create_new_project">Create new project</div>
-			</div>
-		</div>
-		<div class="MenuItem" onClick="OnClickOpenProject()">
-			<div class="MenuIcon"><img src="img/i5.png"></div>
-			<div>
-				<div class="TextS1" data-i18n="open_project">Open Project</div>
-				<div class="MenuDesc">3mf</div>
-			</div>
-		</div>		
+		<button type="button" class="MenuItem MenuItemMain" onClick="OnClickNewProject()">
+			<svg class="MenuIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 9v7M8.5 12.5h7"/></svg>
+			<span class="MenuName" data-i18n="new_project">New Project</span>
+			<span class="MenuDesc" data-i18n="create_new_project">Create new project</span>
+		</button>
+		<button type="button" class="MenuItem" onClick="OnClickOpenProject()">
+			<svg class="MenuIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18.5v-13h6l2 2.5h8v3"/><path d="M3 18.5L6 11h16l-3 7.5z"/></svg>
+			<span class="MenuName" data-i18n="open_project">Open Project</span>
+			<span class="MenuDesc">3MF, STL, STEP, OBJ</span>
+		</button>
+		<button type="button" class="MenuItem" onClick="OnClickOpenTab('fleet')">
+			<svg class="MenuIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7V4h13v13h-3"/><rect x="4" y="7" width="13" height="13" rx="1"/><path d="M7.5 16.5h6M10.5 7v4.5"/></svg>
+			<span class="MenuName">Fleet</span>
+			<span class="MenuDesc">All your printers and cameras</span>
+		</button>
+		<button type="button" class="MenuItem" onClick="OnClickOpenTab('models')">
+			<svg class="MenuIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-8-4.7-8-10.4A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.6C20 15.3 12 20 12 20z"/></svg>
+			<span class="MenuName">Models</span>
+			<span class="MenuDesc">Free models and your favourites</span>
+		</button>
 	</div>
-	
 	<div id="DebugText"></div>	
 	<div id="RecentFileArea">
 		<div id="RecentTitleBlock">

@@ -23,6 +23,13 @@
 #include "slic3r/GUI/Monitor.hpp"
 #include "slic3r/GUI/PrinterWebView.hpp"
 #include "slic3r/GUI/MultiMachinePage.hpp"
+#include "slic3r/GUI/FleetJobs.hpp"
+#include "slic3r/GUI/DevicePanel.hpp"
+#include "slic3r/GUI/WorkshopPanel.hpp"
+#include "slic3r/GUI/FleetPanel.hpp"
+#include "slic3r/Fleet/FleetService.hpp"
+#include "slic3r/GUI/ModelsPanel.hpp"
+#include "slic3r/GUI/Theme.hpp"
 #include "slic3r/GUI/CalibrationPanel.hpp"
 #include "slic3r/GUI/ReleaseNote.hpp"
 #include "slic3r/GUI/GUI.hpp"
@@ -94,6 +101,7 @@
 #include "I18N.hpp"
 #include "GLCanvas3D.hpp"
 #include "Plater.hpp"
+#include "ProjectTabSwitcher.hpp"
 #ifdef SLIC3R_CAD
 #include "slic3r/GUI/CAD/DesignPanel.hpp"
 #include "slic3r/GUI/CAD/McpControl.hpp"
@@ -464,7 +472,7 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
     m_topbar         = new BBLTopbar(this);
 #else
     auto panel_topbar = new wxPanel(this, wxID_ANY);
-    panel_topbar->SetBackgroundColour(wxColour(38, 46, 48));
+    panel_topbar->SetBackgroundColour(Theme::dark_colour(0x101B21));
     auto sizer_tobar = new wxBoxSizer(wxVERTICAL);
     panel_topbar->SetSizer(sizer_tobar);
     panel_topbar->Layout();
@@ -508,7 +516,7 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
     default:
     case GUI_App::EAppMode::Editor:
         m_taskbar_icon = std::make_unique<OrcaSlicerTaskBarIcon>(wxTBI_DOCK);
-        m_taskbar_icon->SetIcon(wxIcon(Slic3r::var("OrcaSlicer-mac_256px.ico"), wxBITMAP_TYPE_ICO), "OrcaSlicer");
+        m_taskbar_icon->SetIcon(wxIcon(Slic3r::var("OrcaSlicer-mac_256px.ico"), wxBITMAP_TYPE_ICO), SLIC3R_APP_FULL_NAME);
         break;
     case GUI_App::EAppMode::GCodeViewer:
         break;
@@ -696,6 +704,15 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
             return;
         }
 
+        // Windows can shut down while a project tab is still being opened. The plate is half empty then and looks saved,
+        // and closing it like a normal project deleted the tab with everything in it.
+        const CloseStep step = close_step(is_opening_project(), event.CanVeto());
+        if (step == CloseStep::Stay) {
+            event.Veto();
+            BOOST_LOG_TRIVIAL(info) << __FUNCTION__<< "cancelled, a project is being opened";
+            return;
+        }
+
         //BBS:
         //if (event.CanVeto() && !wxGetApp().check_and_save_current_preset_changes(_L("Application is closing"), _L("Closing Application while some presets are modified."))) {
         //    event.Veto();
@@ -708,16 +725,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
         };
 
         // BBS: close save project
-        int result;
-        if (event.CanVeto() && ((result = m_plater->close_with_confirm(check)) == wxID_CANCEL)) {
-            event.Veto();
-            BOOST_LOG_TRIVIAL(info) << __FUNCTION__<< "cancelled by close_with_confirm selection";
-            return;
-        }
         if (event.CanVeto() && !wxGetApp().check_print_host_queue()) {
             event.Veto();
             return;
         }
+        // Several open projects all come back at the next start, so there is nothing to ask about.
+        if (event.CanVeto() && m_project_tabs && !m_project_tabs->may_lose_others()) {
+            event.Veto();
+            return;
+        }
+        const bool tabs_kept = step == CloseStep::LeaveTabs || keep_project_tabs();
+        if (!tabs_kept && event.CanVeto() && m_plater->close_with_confirm(check) == wxID_CANCEL) {
+            event.Veto();
+            BOOST_LOG_TRIVIAL(info) << __FUNCTION__<< "cancelled by close_with_confirm selection";
+            return;
+        }
+        if (!tabs_kept && m_project_tabs)
+            m_project_tabs->drop_open();
 
     #if 0 // BBS
         //if (m_plater != nullptr) {
@@ -858,8 +882,8 @@ bool MainFrame::handle_global_shortcut(const KeyChord& chord)
     case Shortcut::GoToPrepare: m_tabpanel->SelectPageByName(TAB_ID_PREPARE); break;
     case Shortcut::GoToPreview: m_tabpanel->SelectPageByName(TAB_ID_PREVIEW); break;
     case Shortcut::GoToDevice:
-        if (!m_tabpanel->SelectPageByName(TAB_ID_MONITOR))
-            m_tabpanel->SelectPageByName(TAB_ID_MONITOR_WEB);
+        if (!m_tabpanel->SelectPageByName(TAB_ID_DEVICE))
+            m_tabpanel->SelectPageByName(TAB_ID_MONITOR);
         break;
     case Shortcut::GoToMultiDevice: m_tabpanel->SelectPageByName(TAB_ID_MULTI_DEVICE); break;
     case Shortcut::GoToProject:     m_tabpanel->SelectPageByName(TAB_ID_PROJECT); break;
@@ -920,6 +944,18 @@ bool MainFrame::handle_global_shortcut(const KeyChord& chord)
         break;
     case Shortcut::NewProject: m_plater->new_project(); break;
     case Shortcut::OpenProject: m_plater->load_project(); break;
+    case Shortcut::NewProjectTab:
+        if (m_project_tabs) m_project_tabs->open_new();
+        break;
+    case Shortcut::CloseProjectTab:
+        if (m_project_tabs) m_project_tabs->close_active();
+        break;
+    case Shortcut::NextProjectTab:
+        if (m_project_tabs) m_project_tabs->step(1);
+        break;
+    case Shortcut::PreviousProjectTab:
+        if (m_project_tabs) m_project_tabs->step(-1);
+        break;
     case Shortcut::SaveProjectAs:
         if (can_save_as())
             m_plater->save_project(true);
@@ -1337,8 +1373,15 @@ void MainFrame::shutdown()
 {
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << "MainFrame::shutdown enter";
     m_idle.stop();
+    m_project_tabs.reset(); // lets go of the tabs' folder, a rebuilt window opens it again
     if (ProjectPanel* project = ProjectPanel::if_built())
         project->shutdown();
+    if (FleetPanel* fleet = FleetPanel::if_built())
+        fleet->shutdown();
+    if (DevicePanel* device = DevicePanel::if_built())
+        device->shutdown();
+    if (WorkshopPanel* workshop = WorkshopPanel::if_built())
+        workshop->shutdown();
     m_plugin_pages.shutdown();
     if (m_plater != nullptr)
         m_plater->remove_dock_panes();
@@ -1429,6 +1472,41 @@ void MainFrame::update_filament_tab_ui()
     wxGetApp().get_tab(Preset::Type::TYPE_FILAMENT)->update_dirty();
     wxGetApp().get_tab(Preset::Type::TYPE_FILAMENT)->update_tab_ui();
 }
+
+void MainFrame::on_project_title_changed()
+{
+    if (m_project_tabs)
+        m_project_tabs->refresh();
+}
+
+TabRoom MainFrame::show_or_make_room(const std::string& project_file)
+{
+    return m_project_tabs ? m_project_tabs->show_or_make_room(project_file) : TabRoom::Made;
+}
+
+int MainFrame::open_project_tab() const { return m_project_tabs ? m_project_tabs->open_tab() : 0; }
+
+bool MainFrame::is_opening_project() const
+{
+    return m_plater->is_loading_project() || (m_project_tabs && m_project_tabs->is_busy());
+}
+
+void MainFrame::project_file_is_newer()
+{
+    if (m_project_tabs)
+        m_project_tabs->file_is_newer();
+}
+
+void MainFrame::restore_project_tabs(bool recovered, const std::string& tab_copy)
+{
+#ifndef __APPLE__ // has no title bar of ours to show them in
+    if (!m_project_tabs)
+        m_project_tabs = std::make_unique<ProjectTabSwitcher>(*m_plater, *m_topbar->project_tabs());
+    m_project_tabs->restore(recovered, tab_copy);
+#endif
+}
+
+bool MainFrame::keep_project_tabs() { return m_project_tabs && m_project_tabs->store_all(); }
 
 void MainFrame::update_title()
 {
@@ -1602,12 +1680,34 @@ void MainFrame::init_tabpanel() {
 
     create_preset_tabs();
 
-        //BBS add pages
-    m_monitor_page = new LazyPage<MonitorPanel>(m_tabpanel, TAB_ID_MONITOR, 20);
-    m_lazy_pages.push_back(m_monitor_page);
-    m_tabpanel->AddPage(TAB_ID_MONITOR, m_monitor_page, _L("Device"), "tab_monitor_active");
+    // update_layout() puts Prepare and Preview in front of these three. All hold a web view,
+    // so they are never built before somebody opens them.
+    if (wxGetApp().is_editor()) {
+        m_fleet_page = new LazyPage<FleetPanel>(m_tabpanel, TAB_ID_FLEET, -1);
+        m_lazy_pages.push_back(m_fleet_page);
+        m_tabpanel->AddPage(TAB_ID_FLEET, m_fleet_page, _L("Fleet"), "tab_multi_active");
 
-    m_printer_view_page = new LazyPage<PrinterWebView>(m_tabpanel, TAB_ID_MONITOR_WEB, 50, [this](wxWindow* parent) {
+        m_models_page = new LazyPage<ModelsPanel>(m_tabpanel, TAB_ID_MODELS, -1);
+        m_lazy_pages.push_back(m_models_page);
+        m_tabpanel->AddPage(TAB_ID_MODELS, m_models_page, _L("Models"), "tab_models_active");
+
+        m_device_page = new LazyPage<DevicePanel>(m_tabpanel, TAB_ID_DEVICE, -1);
+        m_lazy_pages.push_back(m_device_page);
+        m_tabpanel->AddPage(TAB_ID_DEVICE, m_device_page, _L("Device"), "tab_monitor_active");
+
+        m_workshop_page = new LazyPage<WorkshopPanel>(m_tabpanel, TAB_ID_WORKSHOP, -1);
+        m_lazy_pages.push_back(m_workshop_page);
+        m_tabpanel->AddPage(TAB_ID_WORKSHOP, m_workshop_page, _L("Workshop"), "tab_workshop_active");
+    }
+
+        //BBS add pages
+    // Not built ahead: Device does this page's work, and together with Calibration it cost a second
+    // of every start. All of these build when somebody opens them.
+    m_monitor_page = new LazyPage<MonitorPanel>(m_tabpanel, TAB_ID_MONITOR, -1);
+    m_lazy_pages.push_back(m_monitor_page);
+    m_tabpanel->AddPage(TAB_ID_MONITOR, m_monitor_page, _L("Monitor"), "tab_monitor_active");
+
+    m_printer_view_page = new LazyPage<PrinterWebView>(m_tabpanel, TAB_ID_MONITOR_WEB, -1, [this](wxWindow* parent) {
         auto* view = new PrinterWebView(parent);
         if (!m_printer_url.empty())
             view->load_url(m_printer_url, m_printer_api_key);
@@ -1635,7 +1735,7 @@ void MainFrame::init_tabpanel() {
 
     // show_device() removes this tab for printers without the Bambu device tab, and the page
     // then never builds its panel.
-    m_calibration_page = new LazyPage<CalibrationPanel>(m_tabpanel, TAB_ID_CALIBRATION, 30);
+    m_calibration_page = new LazyPage<CalibrationPanel>(m_tabpanel, TAB_ID_CALIBRATION, -1);
     m_lazy_pages.push_back(m_calibration_page);
     m_tabpanel->AddPage(TAB_ID_CALIBRATION, m_calibration_page, _L("Calibration"), "tab_calibration_active");
 
@@ -1684,8 +1784,8 @@ void MainFrame::show_device(bool should_use_native) {
                 m_tabpanel->RemovePage(idx);
             }
             m_monitor_page->Show(false);
-            m_tabpanel->InsertPage(m_tabpanel->PositionAfter({TAB_ID_PREVIEW}), TAB_ID_MONITOR, m_monitor_page,
-                                   _L("Device"), "tab_monitor_active");
+            m_tabpanel->InsertPage(m_tabpanel->PositionAfter({TAB_ID_DEVICE, TAB_ID_PREVIEW}), TAB_ID_MONITOR, m_monitor_page,
+                                   _L("Monitor"), "tab_monitor_active");
         }
 
         if (wxGetApp().is_enable_multi_machine()) {
@@ -1709,9 +1809,9 @@ void MainFrame::show_device(bool should_use_native) {
                 m_printer_view_page->Show(false);
                 // Immediately right of the native Device tab, not at the end of the tab bar.
                 m_tabpanel->InsertPage(m_tabpanel->PositionAfter({TAB_ID_MONITOR}), TAB_ID_MONITOR_WEB,
-                                       m_printer_view_page, _L("Device (Web)"), "tab_monitor_active");
+                                       m_printer_view_page, _L("Printer page"), "tab_monitor_active");
             } else {
-                m_tabpanel->SetPageText(idx, _L("Device (Web)"));
+                m_tabpanel->SetPageText(idx, _L("Printer page"));
             }
         }
 
@@ -1739,8 +1839,8 @@ void MainFrame::show_device(bool should_use_native) {
 
         // Insert monitor page
         m_monitor_page->Show(false);
-        m_tabpanel->InsertPage(m_tabpanel->PositionAfter({TAB_ID_PREVIEW}), TAB_ID_MONITOR, m_monitor_page,
-                               _L("Device"), "tab_monitor_active");
+        m_tabpanel->InsertPage(m_tabpanel->PositionAfter({TAB_ID_DEVICE, TAB_ID_PREVIEW}), TAB_ID_MONITOR, m_monitor_page,
+                               _L("Monitor"), "tab_monitor_active");
 
         if (wxGetApp().is_enable_multi_machine()) {
             // TODO: change the bitmap
@@ -1759,7 +1859,11 @@ void MainFrame::show_device(bool should_use_native) {
 #endif // _MSW_DARK_MODE
 
     } else {
-        if (m_printer_view_page->in_book()) {
+        // Without an address it would be one more Device tab with nothing on it.
+        const PresetBundle* bundle   = wxGetApp().preset_bundle;
+        const bool          has_page = m_device_page == nullptr ||
+                                       (bundle != nullptr && !bundle->printers.get_edited_preset().config.opt_string("print_host").empty());
+        if (m_printer_view_page->in_book() && has_page) {
             fit_tab_labels(); // ORCA on printer change - same button layout
             return;
         }
@@ -1776,8 +1880,11 @@ void MainFrame::show_device(bool should_use_native) {
             m_tabpanel->RemovePage(idx);
         }
         m_printer_view_page->Show(false);
-        m_tabpanel->InsertPage(m_tabpanel->PositionAfter({TAB_ID_PREVIEW}), TAB_ID_MONITOR, m_printer_view_page,
-                               _L("Device"), "tab_monitor_active");
+        if (has_page)
+            m_tabpanel->InsertPage(m_tabpanel->PositionAfter({TAB_ID_DEVICE, TAB_ID_PREVIEW}), TAB_ID_MONITOR, m_printer_view_page,
+                                   _L("Printer page"), "tab_monitor_active");
+        else if ((idx = m_tabpanel->FindPage(m_printer_view_page)) != wxNOT_FOUND)
+            m_tabpanel->RemovePage(idx);
     }
     fit_tab_labels(); // ORCA on printer change
     m_plugin_pages.relayout(); // re-sync plugin tabs against the native tabs just mutated above
@@ -2109,6 +2216,38 @@ bool MainFrame::can_send_gcode() const
     return true;
 }
 
+bool MainFrame::prints_to_fleet() const
+{
+    const Fleet::FleetService* fleet  = wxGetApp().fleet_service();
+    const PresetBundle*        bundle = wxGetApp().preset_bundle;
+    if (fleet == nullptr || bundle == nullptr || fleet->printers().empty())
+        return false;
+    const auto* host = bundle->printers.get_edited_preset().config.option<ConfigOptionString>("print_host");
+    return host == nullptr || host->value.empty();
+}
+
+void MainFrame::open_fleet_send()
+{
+    const int         plate  = m_plater->get_partplate_list().get_curr_plate_index() + 1;
+    const std::string preset = wxGetApp().preset_bundle->printers.get_selected_preset_name();
+    m_tabpanel->SelectPageByName(TAB_ID_FLEET);
+    FleetPanel::when_built([plate, preset](FleetPanel& panel) { panel.open_send(plate, preset); });
+}
+
+void MainFrame::open_device(const std::string& printer)
+{
+    m_tabpanel->SelectPageByName(TAB_ID_DEVICE);
+    DevicePanel::when_built([printer](DevicePanel& panel) { panel.show_printer(printer); });
+}
+
+void MainFrame::on_fleet_changed()
+{
+    if (m_plater == nullptr)
+        return;
+    m_plater->sidebar().update_all_preset_comboboxes(); // picks what the print button does
+    update_slice_print_status(eEventPrintUpdate);
+}
+
 /*bool MainFrame::can_export_gcode_sd() const
 {
     if (m_plater == nullptr)
@@ -2198,6 +2337,7 @@ const char* print_select_type_key(MainFrame::PrintSelectType type)
     case MainFrame::eSendToPrinter:       return "send_to_printer";
     case MainFrame::eSendToPrinterAll:    return "send_to_printer_all";
     case MainFrame::ePrintMultiMachine:   return "print_multi_machine";
+    case MainFrame::eSendToFleet:         return "send_to_fleet";
     case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
     }
     return "";
@@ -2216,6 +2356,7 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
     case MainFrame::eSendToPrinter:       return _L("Send");
     case MainFrame::eSendToPrinterAll:    return _L("Send all");
     case MainFrame::ePrintMultiMachine:   return _L("Send to Multi-device");
+    case MainFrame::eSendToFleet:         return _L_CONTEXT("Print", "Verb");
     case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
     }
     return _L("Print plate");
@@ -2230,7 +2371,7 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
 
     if (preset_bundle && !preset_bundle->is_bbl_vendor() && !use_printer_agents) {
         // ThirdParty actions
-        actions.push_back(eSendGcode);
+        actions.push_back(prints_to_fleet() ? eSendToFleet : eSendGcode);
         // Orca: when the printer accepts a .gcode.3mf (the "Support 3MF as gcode" option),
         // also offer exporting the sliced .gcode.3mf bundle
         const auto* use_3mf_opt = preset_bundle->printers.get_edited_preset().config.option<ConfigOptionBool>("use_3mf");
@@ -2252,6 +2393,8 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
         support_print_all = host_type_opt != nullptr && host_type_opt->value == PrintHostType::htSimplyPrint;
     }
 
+    if (prints_to_fleet())
+        actions.push_back(eSendToFleet);
     actions.push_back(ePrintPlate);
     if (support_print_all)
         actions.push_back(ePrintAll);
@@ -2314,8 +2457,8 @@ wxBoxSizer* MainFrame::create_side_tools()
 
     auto slice_panel = new wxPanel(this,wxID_ANY,wxDefaultPosition,wxDefaultSize);
     auto print_panel = new wxPanel(this,wxID_ANY,wxDefaultPosition,wxDefaultSize);
-    slice_panel->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#3B4446")));
-    print_panel->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#3B4446")));
+    slice_panel->SetBackgroundColour(::Slic3r::Theme::dark_colour(0x101B21));
+    print_panel->SetBackgroundColour(::Slic3r::Theme::dark_colour(0x101B21));
 
     m_slice_btn = new SideButton(slice_panel, _L("Slice plate"), "");
     m_slice_option_btn = new SideButton(slice_panel, "", "sidebutton_dropdown", 0, 14);
@@ -2438,6 +2581,8 @@ wxBoxSizer* MainFrame::create_side_tools()
                 wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_EXPORT_GCODE));
             else if (m_print_select == eSendGcode)
                 wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_SEND_GCODE));
+            else if (m_print_select == eSendToFleet)
+                open_fleet_send();
             else if (m_print_select == eUploadGcode)
                 wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_UPLOAD_GCODE));
             else if (m_print_select == eExportSlicedFile)
@@ -2607,6 +2752,11 @@ bool MainFrame::get_enable_print_status()
             enable = false;
         enable = enable && !is_all_plates;
     }
+    else if (m_print_select == eSendToFleet)
+    {
+        // Fleet slices the models again for each printer, so an opened G-code file has nothing to send.
+        enable = current_plate->is_slice_result_valid() && !is_all_plates && !m_plater->model().objects.empty();
+    }
     else if (m_print_select == eUploadGcode)
     {
         if (!current_plate->is_slice_result_valid())
@@ -2672,7 +2822,7 @@ void MainFrame::update_side_button_style()
     m_slice_btn->SetBottomColour(wxColour(0x3B4446));*/
     StateColor m_btn_bg_enable = StateColor(
         std::pair<wxColour, int>(wxColour(0, 137, 123), StateColor::Pressed),
-        std::pair<wxColour, int>(wxColour(48, 221, 112), StateColor::Hovered),
+        std::pair<wxColour, int>(wxColour("#26A69A"), StateColor::Hovered),
         std::pair<wxColour, int>(wxColour(0, 150, 136), StateColor::Normal)
     );
 
@@ -2706,7 +2856,7 @@ void MainFrame::update_side_button_style()
     m_print_option_btn->SetMinSize(wxSize(FromDIP(24), FromDIP(24)));
 
     // Keep panel backgrounds in sync with SideButton's darkModeColorFor(#3B4446) bottom strip
-    auto bg = StateColor::darkModeColorFor(wxColour("#3B4446"));
+    auto bg = ::Slic3r::Theme::dark_colour(0x101B21);
     m_slice_btn->GetParent()->SetBackgroundColour(bg);
     m_print_btn->GetParent()->SetBackgroundColour(bg);
 }
@@ -2791,6 +2941,7 @@ void MainFrame::on_dpi_changed(const wxRect& suggested_rect)
     CalibrationPanel::when_built([](CalibrationPanel& calibration) { calibration.msw_rescale(); });
 #ifdef SLIC3R_CAD
     DesignPanel::when_built([](DesignPanel& design) { design.msw_rescale(); });
+    ModelsPanel::when_built([](ModelsPanel& models) { models.msw_rescale(); });
 #endif
 
     // BBS
@@ -2858,6 +3009,7 @@ void MainFrame::on_sys_color_changed()
     CalibrationPanel::when_built([](CalibrationPanel& calibration) { calibration.on_sys_color_changed(); });
 #ifdef SLIC3R_CAD
     DesignPanel::when_built([](DesignPanel& design) { design.on_sys_color_changed(); });
+    ModelsPanel::when_built([](ModelsPanel& models) { models.on_sys_color_changed(); });
 #endif
     // update Tabs
     for (auto tab : wxGetApp().tabs_list)
@@ -2947,14 +3099,6 @@ wxMenu* MainFrame::generate_help_menu()
     //    [](wxCommandEvent&) {
     //        //TODO
     //    });
-    // Check New Version
-    append_menu_item(helpMenu, wxID_ANY, _L("Check for Updates"), _L("Check for Updates"),
-        [](wxCommandEvent&) {
-            wxGetApp().check_new_version_sf(true, 1);
-        }, "", nullptr, []() {
-            return true;
-        });
-
     // About
 #ifndef __APPLE__
     wxString about_title = wxString::Format(_L("&About %s"), SLIC3R_APP_FULL_NAME);
@@ -3039,6 +3183,22 @@ void MainFrame::init_menubar_as_editor()
         append_shortcut_item(fileMenu, Shortcut::NewProject, true, _L("New Project"), _L("Start a new project"),
             [this](wxCommandEvent&) { if (m_plater) m_plater->new_project(); }, "", nullptr,
             [this](){return can_start_new_project(); }, this);
+#ifndef __APPLE__
+        append_shortcut_item(fileMenu, Shortcut::NewProjectTab, true, _L("New Project Tab"), _L("Open another project next to this one"),
+            [this](wxCommandEvent&) { if (m_project_tabs) m_project_tabs->open_new(); }, "", nullptr,
+            [this](){return m_project_tabs != nullptr; }, this);
+        append_shortcut_item(fileMenu, Shortcut::CloseProjectTab, true, _L("Close Project Tab"), _L("Close the open project"),
+            [this](wxCommandEvent&) { if (m_project_tabs) m_project_tabs->close_active(); }, "", nullptr,
+            [this](){return m_project_tabs != nullptr; }, this);
+        append_menu_item(fileMenu, wxID_ANY, _L("Open Project in New Tab") + dots, _L("Open a project file and keep this one open"),
+            [this](wxCommandEvent&) {
+                wxString file;
+                wxGetApp().load_project(this, file);
+                if (!file.empty() && show_or_make_room(into_u8(file)) == TabRoom::Made)
+                    m_plater->load_project(file);
+            }, "", nullptr,
+            [this](){return m_project_tabs != nullptr && can_open_project(); }, this);
+#endif
         // Open Project
 
 #ifndef __APPLE__
@@ -3881,7 +4041,7 @@ void MainFrame::set_max_recent_count(int max)
         wxGetApp().app_config->set_recent_projects(recent_projects);
         wxGetApp().app_config->save();
         if (WebViewPanel* home = WebViewPanel::if_built())
-            home->SendRecentList(-1);
+            home->SendRecentList();
     }
 }
 
@@ -4457,6 +4617,9 @@ void MainFrame::on_config_changed(DynamicPrintConfig* config) const
 
 void MainFrame::set_print_button_to_default(PrintSelectType select_type)
 {
+    if (prints_to_fleet())
+        select_type = eSendToFleet;
+
     // Orca: keep the user's remembered print/export action instead of resetting it to the computed
     // default. get_remembered_print_select() already rejects anything this printer does not offer.
     PrintSelectType remembered;
@@ -4488,8 +4651,24 @@ void MainFrame::add_to_recent_projects(const wxString& filename)
         }
         wxGetApp().app_config->set_recent_projects(recent_projects);
         if (WebViewPanel* home = WebViewPanel::if_built())
-            home->SendRecentList(0);
+            home->SendRecentList();
+        // Later, while it loads the plates aren't final yet.
+        CallAfter([this, filename, recent_projects] { draw_recent_project(filename, recent_projects); });
     }
+}
+
+void MainFrame::draw_recent_project(const wxString& filename, const std::vector<std::string>& recent_projects)
+{
+    FleetJobs* jobs = wxGetApp().fleet_jobs();
+    // Another tab may be open by now, with another project.
+    // Compared as paths: Explorer hands over slashes where our own dialogs give backslashes.
+    if (jobs == nullptr || m_plater == nullptr || into_path(m_plater->get_project_filename(".3mf")) != into_path(filename))
+        return;
+    jobs->pictures().keep_projects(recent_projects);
+    jobs->draw_project(*m_plater, into_u8(filename), [] {
+        if (WebViewPanel* home = WebViewPanel::if_built())
+            home->SendRecentList();
+    });
 }
 
 std::wstring MainFrame::FileHistory::GetThumbnailUrl(int index) const
@@ -4556,28 +4735,18 @@ inline void MainFrame::FileHistory::SetMaxFiles(int max)
         RemoveFileFromHistory(--numFiles);
 }
 
-void MainFrame::get_recent_projects(boost::property_tree::wptree &tree, int images)
+std::string MainFrame::recent_thumbnail(const wxString& filename)
 {
-    for (size_t i = 0; i < m_recent_projects.GetCount(); ++i) {
-        boost::property_tree::wptree item;
-        std::wstring proj = m_recent_projects.GetHistoryFile(i).ToStdWstring();
-        item.put(L"project_name", proj.substr(proj.find_last_of(L"/\\") + 1));
-        item.put(L"path", proj);
-        item.put(L"published", m_recent_projects.GetPublished(i) ? L"1" : L"0");
-        boost::system::error_code ec;
-        std::time_t t = boost::filesystem::last_write_time(proj, ec);
-        if (!ec) {
-            std::wstring time = wxDateTime(t).FormatISOCombined(' ').ToStdWstring();
-            item.put(L"time", time);
-            if (i <= images) {
-                auto thumbnail = m_recent_projects.GetThumbnailUrl(i);
-                if (!thumbnail.empty()) item.put(L"image", thumbnail);
-            }
-        } else {
-            item.put(L"time", _L("File is missing"));
-        }
-        tree.push_back({L"", item});
-    }
+    const size_t index = m_recent_projects.FindFileInHistory(filename);
+    return index < m_recent_projects.GetCount() ? into_u8(wxString(m_recent_projects.GetThumbnailUrl(int(index)))) : std::string();
+}
+
+void MainFrame::start_project_from_home()
+{
+    if (m_project_tabs && !m_plater->is_empty_project())
+        m_project_tabs->open_new();
+    else
+        m_plater->new_project();
 }
 
 void MainFrame::open_recent_project(size_t file_id, wxString const & filename)
@@ -4587,7 +4756,10 @@ void MainFrame::open_recent_project(size_t file_id, wxString const & filename)
     }
     if (wxFileExists(filename)) {
         CallAfter([this, filename] {
-            if (wxGetApp().can_load_project())
+            const TabRoom room = show_or_make_room(into_u8(filename));
+            if (room == TabRoom::Shown)
+                select_tab(TAB_ID_PREPARE);
+            else if (room == TabRoom::Made && wxGetApp().can_load_project())
                 m_plater->load_project(filename);
         });
     }
@@ -4605,7 +4777,7 @@ void MainFrame::open_recent_project(size_t file_id, wxString const & filename)
             }
             wxGetApp().app_config->set_recent_projects(recent_projects);
             if (WebViewPanel* home = WebViewPanel::if_built())
-                home->SendRecentList(-1);
+                home->SendRecentList();
         }
     }
 }
@@ -4629,7 +4801,7 @@ void MainFrame::remove_recent_project(size_t file_id, wxString const &filename)
     }
     wxGetApp().app_config->set_recent_projects(recent_projects);
     if (WebViewPanel* home = WebViewPanel::if_built())
-        home->SendRecentList(-1);
+        home->SendRecentList();
 }
 
 void MainFrame::load_url(wxString url)

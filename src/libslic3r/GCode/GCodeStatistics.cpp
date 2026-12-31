@@ -17,6 +17,7 @@
 #include <ios>
 #include <map>
 #include <math.h>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -82,7 +83,11 @@ std::string gcode_statistics_json(const GCodeProcessorResult &result)
     double                         travel_time = 0.;
 
     // As the preview sums them: a layer takes the time of all its moves, a feature that of its extrusions.
-    for (const GCodeProcessorResult::MoveVertex &move : result.moves) {
+    // The preview may be loading this plate meanwhile, and it packs the moves when it is done.
+    std::lock_guard<std::mutex>                         lock(result.result_mutex);
+    const std::vector<GCodeProcessorResult::MoveVertex> unpacked = result.moves.empty() ? result.unpacked_moves() :
+                                                                                          std::vector<GCodeProcessorResult::MoveVertex>();
+    for (const GCodeProcessorResult::MoveVertex &move : result.moves.empty() ? unpacked : result.moves) {
         if (layers.size() <= move.layer_id)
             layers.resize(move.layer_id + 1);
         Layer       &layer = layers[move.layer_id];

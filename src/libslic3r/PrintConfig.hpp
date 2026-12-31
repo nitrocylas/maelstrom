@@ -131,7 +131,7 @@ enum InfillPattern : int {
     ipTriangles, ipStars,
     ipCubic, ipAdaptiveCubic, ipQuarterCubic, ipSupportCubic, ipLightning,
     ipHoneycomb, ip3DHoneycomb, ipLateralHoneycomb, ipLateralLattice,
-    ipCrossHatch, ipTpmsD, ipTpmsFK, ipGyroid,
+    ipCrossHatch, ipTpmsD, ipTpmsFK, ipGyroid, ipMaelstrom,
     ipConcentric, ipSpiralInset, ipHilbertCurve, ipArchimedeanChords, ipOctagramSpiral,
     ipSupportBase, ipConcentricInternal,
     ipCount,
@@ -162,6 +162,7 @@ inline bool is_separable_infill_pattern(InfillPattern pattern)
     case ipTpmsD:
     case ipTpmsFK:
     case ipGyroid:
+    case ipMaelstrom:
     case ipHilbertCurve:
     case ipArchimedeanChords:
     case ipOctagramSpiral:
@@ -358,6 +359,8 @@ enum SupportMaterialPattern {
     smpRectilinear, smpRectilinearGrid, smpHoneycomb,
     smpLightning,
     smpNone,
+    // Maelstrom: thin upright walls in a honeycomb that stays put from layer to layer, see Support/HoneycombWalls.hpp.
+    smpHoneycombWalls,
 };
 
 enum SupportMaterialStyle {
@@ -1371,6 +1374,7 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionBool,                flush_into_objects))
     // BBS
     ((ConfigOptionBool,                flush_into_infill))
+    ((ConfigOptionFloat,               flush_into_infill_depth))
     ((ConfigOptionBool,                flush_into_support))
     // Marker for the auto-generated belt purge prism; identifies the object to
     // the auto-manager (GUI) and the layer-grid alignment step (backend).
@@ -1617,6 +1621,8 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionEnum<CounterboreHoleBridgingOption>, counterbore_hole_bridging))
     ((ConfigOptionEnum<WallSequence>,  wall_sequence))
     ((ConfigOptionBool,                is_infill_first))
+    // Maelstrom: set on a modifier to let a no-tower purge go into the infill under it, see InfillPurge.hpp.
+    ((ConfigOptionBool,                purge_zone))
     ((ConfigOptionBool,                small_area_infill_flow_compensation))
     ((ConfigOptionEnum<WallDirection>,  wall_direction))
 

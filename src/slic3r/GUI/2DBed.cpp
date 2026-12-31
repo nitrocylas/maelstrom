@@ -1,4 +1,5 @@
 #include "2DBed.hpp"
+#include "slic3r/GUI/Theme.hpp"
 #include "GUI_App.hpp"
 
 #include "3DBed.hpp"
@@ -118,7 +119,7 @@ void Bed_2D::repaint(const std::vector<Vec2d>& shape)
 		// Fill DC with the background on Windows & Linux / GTK.
 		wxColour color;
 		if (is_dark) {// SetBackgroundColour
-			color = wxColour(45, 45, 49);
+			color = ::Slic3r::Theme::dark_colour(0x16242B);
 		}
 		else {
 			color = *wxWHITE;

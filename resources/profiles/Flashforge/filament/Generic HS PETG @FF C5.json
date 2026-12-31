@@ -1,0 +1,57 @@
+{
+	"type": "filament",
+	"name": "Generic HS PETG @FF C5",
+	"inherits": "Generic PETG HF @System",
+	"from": "system",
+	"setting_id": "sABpz2mHenZgvDKv",
+	"filament_id": "OFTE2HoX",
+	"instantiation": "true",
+	"complete_print_exhaust_fan_speed": [
+		"40"
+	],
+	"during_print_exhaust_fan_speed": [
+		"40"
+	],
+	"fan_cooling_layer_time": [
+		"30"
+	],
+	"fan_max_speed": [
+		"50"
+	],
+	"fan_min_speed": [
+		"30"
+	],
+	"filament_max_volumetric_speed": [
+		"18"
+	],
+	"filament_settings_id": [
+		"Generic HS PETG @FF C5"
+	],
+	"nozzle_temperature": [
+		"235"
+	],
+	"nozzle_temperature_initial_layer": [
+		"235"
+	],
+	"slow_down_min_speed": [
+		"20"
+	],
+	"compatible_printers_condition": "not ((printer_model == \"Flashforge Creator 5\" or printer_model == \"Flashforge Creator 5 Pro\") and printer_variant == \"0.25\")",
+	"enable_pressure_advance": [
+		"1"
+	],
+	"filament_adhesiveness_category": [
+		"300"
+	],
+	"filament_extruder_variant": [
+		"Direct Drive Standard"
+	],
+	"pressure_advance": [
+		"0.06"
+	],
+	"compatible_printers": [
+		"Flashforge Creator 5 0.4 nozzle",
+		"Flashforge Creator 5 0.6 nozzle",
+		"Flashforge Creator 5 0.8 nozzle"
+	]
+}

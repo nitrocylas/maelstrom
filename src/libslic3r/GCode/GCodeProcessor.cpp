@@ -2676,12 +2676,35 @@ void GCodeProcessor::UsedFilaments::process_caches(GCodeProcessor* processor)
     process_total_volume_cache(processor);
 }
 
+void GCodeProcessorResult::pack_moves()
+{
+    if (!moves.empty() && packed_moves.pack(moves.data(), moves.size(), sizeof(MoveVertex)))
+        clear_and_shrink(moves);
+}
+
+void GCodeProcessorResult::unpack_moves()
+{
+    if (moves.empty() && !packed_moves.empty()) {
+        moves = unpacked_moves();
+        packed_moves.clear();
+    }
+}
+
+std::vector<GCodeProcessorResult::MoveVertex> GCodeProcessorResult::unpacked_moves() const
+{
+    std::vector<MoveVertex> all(packed_moves.size());
+    if (!packed_moves.unpack(all.data()))
+        throw Slic3r::RuntimeError("The packed toolpaths of the sliced plate are damaged.");
+    return all;
+}
+
 void GCodeProcessorResult::reset() {
     //BBS: add mutex for protection of gcode result
     lock();
 
     // moves and lines_ends grow with the print: free them, as no reset result reuses the capacity.
     clear_and_shrink(moves);
+    packed_moves.clear();
     plate_mass = {};
     object_masses.clear();
     body_masses.clear();

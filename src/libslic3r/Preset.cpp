@@ -1356,6 +1356,8 @@ static std::vector<std::string> s_Preset_print_options{
     "compatible_printers_condition",
     "inherits",
     "flush_into_infill",
+    "flush_into_infill_depth",
+    "purge_zone",
     "flush_into_objects",
     "flush_into_support",
     "enable_mixed_color_sublayer",
@@ -4570,7 +4572,8 @@ void PresetCollection::set_printer_hold_alias(const std::string &alias, Preset &
                 }
             }
         }
-        BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << " " << " preset name : " << preset.name << " remove action: " << remove << " insert success: "
+        // Once per filament preset at every start, thousands of lines.
+        BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << " " << " preset name : " << preset.name << " remove action: " << remove << " insert success: "
                                 << insert_success << " remove success: " << remove_success << " alias: " << alias;
     }
 }

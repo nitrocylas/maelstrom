@@ -2,6 +2,7 @@
 #define slic3r_CrealityPrint_hpp_
 
 #include <chrono>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -75,6 +76,17 @@ protected:
         std::chrono::milliseconds close{std::chrono::seconds(3)};        // Closing handshake
     } ws_settings;
 
+    // For a caller that has seen the printer list its CFS slots. Without it a model missing from our table drops the slot mapping.
+    bool has_listed_cfs{false};
+
+    // remote_path is where the upload went under printer_data/gcodes. should_stop is asked up to the first command, and
+    // *sent is set from then on: the printer may begin whatever this returns.
+    bool start_print(wxString&                                 msg,
+                     const std::string&                        remote_path,
+                     const std::map<std::string, std::string>& extended_info,
+                     const std::function<bool()>&              should_stop = {},
+                     bool*                                     sent        = nullptr) const;
+
 private:
     std::string m_host;
     std::string m_port;
@@ -85,8 +97,6 @@ private:
     mutable std::string m_model;
 
     std::string make_url(const std::string& path) const;
-    // remote_path is where the upload went under printer_data/gcodes.
-    bool start_print(wxString& msg, const std::string& remote_path, const std::map<std::string, std::string>& extended_info) const;
     // The full path the printer lists remote_path at, or nothing when it does not list it. Throws when the printer cannot be reached.
     std::string query_listed_gcode(const std::string& remote_path) const;
     std::string safe_filename(const std::string& filename) const;

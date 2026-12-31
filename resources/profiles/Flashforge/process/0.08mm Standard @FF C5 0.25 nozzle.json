@@ -24,5 +24,10 @@
 	"print_settings_id": "0.08mm Standard @FF C5 0.25 nozzle",
 	"small_perimeter_speed": "30",
 	"standby_temperature_delta": "-100",
-	"top_solid_infill_flow_ratio": "1"
+	"top_solid_infill_flow_ratio": "1",
+	"prime_tower_brim_width": "8",
+	"prime_tower_width": "35",
+	"wipe_tower_extra_rib_length": "10",
+	"wipe_tower_wall_type": "rib",
+	"prime_tower_skip_points": "0"
 }

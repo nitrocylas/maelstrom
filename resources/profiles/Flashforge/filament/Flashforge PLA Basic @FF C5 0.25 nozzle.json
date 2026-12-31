@@ -1,0 +1,45 @@
+{
+	"type": "filament",
+	"name": "Flashforge PLA Basic @FF C5 0.25 nozzle",
+	"inherits": "Flashforge PLA Basic @FF C5",
+	"from": "system",
+	"setting_id": "SuRVuyZ4P8a9Bts2",
+	"instantiation": "true",
+	"cool_plate_temp": [
+		"35"
+	],
+	"cool_plate_temp_initial_layer": [
+		"35"
+	],
+	"filament_max_volumetric_speed": [
+		"2.8"
+	],
+	"filament_settings_id": [
+		"Flashforge PLA Basic @FF C5 0.25 nozzle"
+	],
+	"nozzle_temperature": [
+		"220"
+	],
+	"slow_down_min_speed": [
+		"15"
+	],
+	"compatible_printers_condition": "not ((printer_model == \"Flashforge Creator 5\" or printer_model == \"Flashforge Creator 5 Pro\") and printer_variant == \"0.25\")",
+	"filament_adhesiveness_category": [
+		"100"
+	],
+	"pressure_advance": [
+		"0.1"
+	],
+	"support_material_interface_fan_speed": [
+		"-1"
+	],
+	"textured_cool_plate_temp": [
+		"35"
+	],
+	"textured_cool_plate_temp_initial_layer": [
+		"35"
+	],
+	"compatible_printers": [
+		"Flashforge Creator 5 0.25 nozzle"
+	]
+}

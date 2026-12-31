@@ -68,6 +68,9 @@ public:
 
     void SetItemTextColour(unsigned int item, const StateColor& col);
 
+    // Caption colors for a tab that shows `selected` while it is the current one.
+    static StateColor ItemTextColour(const wxColour& selected);
+
     /* fakes */
     int GetFirstVisibleItem() const;
     int GetNextVisible(int item) const;

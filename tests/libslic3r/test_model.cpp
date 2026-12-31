@@ -200,3 +200,47 @@ TEST_CASE("Repairing a part replaces its mesh only when the repair changes it", 
     CHECK_FALSE(stats.modified);
     CHECK(valid->id() == valid_id);
 }
+
+TEST_CASE("A part gets its filament back after the list was too short", "[Model][Filament]")
+{
+    Model        model;
+    ModelObject *object = model.add_object();
+    ModelVolume *part   = object->add_volume(make_cube(1., 1., 1.));
+    part->config.set_key_value("extruder", new ConfigOptionInt(3));
+
+    part->update_extruder_count(1);
+    CHECK_FALSE(part->config.has("extruder"));
+
+    SECTION("also when the list grows one at a time") {
+        part->update_extruder_count(2);
+        CHECK_FALSE(part->config.has("extruder"));
+        part->update_extruder_count(4);
+        CHECK(part->config.extruder() == 3);
+    }
+    SECTION("also in a copy of the object") {
+        ModelObject *copy = model.add_object(*object);
+        copy->volumes.front()->update_extruder_count(3);
+        CHECK(copy->volumes.front()->config.extruder() == 3);
+    }
+    SECTION("but not when he picked another one since") {
+        part->config.set_key_value("extruder", new ConfigOptionInt(1));
+        part->update_extruder_count(3);
+        CHECK(part->config.extruder() == 1);
+    }
+    SECTION("but not after a filament was deleted") {
+        part->update_extruder_count_when_delete_filament(1, 1);
+        part->update_extruder_count(3);
+        CHECK_FALSE(part->config.has("extruder"));
+    }
+}
+
+TEST_CASE("An object prints with the first filament until its own is back", "[Model][Filament]")
+{
+    Model        model;
+    ModelObject *object = model.add_object();
+    object->config.set_key_value("extruder", new ConfigOptionInt(2));
+    object->filament_to_restore.fit(object->config, 1, 1);
+    CHECK(object->config.extruder() == 1);
+    object->filament_to_restore.fit(object->config, 2, 1);
+    CHECK(object->config.extruder() == 2);
+}

@@ -45,6 +45,14 @@ TEST_CASE("The statistics of a sliced plate add up per layer, feature and object
     load_string_file(file.path(), text);
     const nlohmann::json statistics = nlohmann::json::parse(text);
 
+    // The preview packs the moves of a plate it shows, and an export after that has to say the same.
+    result.pack_moves();
+    REQUIRE(result.moves.empty());
+    export_gcode_statistics(result, file.string());
+    std::string text_when_packed;
+    load_string_file(file.path(), text_when_packed);
+    CHECK(text_when_packed == text);
+
     const nlohmann::json &summary = statistics["summary"];
     const nlohmann::json &layers  = statistics["layers"];
     REQUIRE(layers.size() == 100);

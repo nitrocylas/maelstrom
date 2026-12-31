@@ -1519,6 +1519,14 @@ TEST_CASE("min_object_distance yields no floor when an FFF config lacks the opti
     }
 }
 
+TEST_CASE("A raft expansion of -1 becomes the default", "[Config]") {
+    DynamicPrintConfig config;
+    config.set_deserialize_strict("raft_first_layer_expansion", "-1");
+    CHECK(config.opt_float("raft_first_layer_expansion") == FullPrintConfig::defaults().raft_first_layer_expansion.value);
+    config.set_deserialize_strict("raft_first_layer_expansion", "0.5");
+    CHECK(config.opt_float("raft_first_layer_expansion") == 0.5);
+}
+
 TEST_CASE("handle_legacy maps the boolean arc fitting values to modes", "[Config]") {
     const auto [value, mode] = GENERATE(table<std::string, ArcFittingMode>({
         { "0",             ArcFittingMode::Disabled },

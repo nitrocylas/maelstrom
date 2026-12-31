@@ -34,6 +34,7 @@
 #include "GCode.hpp"
 #include <cstdio>
 #include "Exception.hpp"
+#include "InfillPurge.hpp"
 #include "LifecycleEvents.hpp"
 #include "ExtrusionEntity.hpp"
 #include "EdgeGrid.hpp"
@@ -1468,6 +1469,8 @@ static std::vector<Vec2d> get_path_of_change_filament(const Print& print)
                     snprintf(key_value, sizeof(key_value), "flush_length_%d", flush_idx + 1);
                     config.set_key_value(key_value, new ConfigOptionFloat(0.f));
                 }
+                // Creality Print change code has a fifth flush step; the whole flush already fits in the first four.
+                config.set_key_value("flush_length_5", new ConfigOptionFloat(0.f));
             }
             toolchange_gcode_str = gcodegen.placeholder_parser_process("change_filament_gcode", change_filament_gcode, new_filament_id, &config);
 
@@ -1517,9 +1520,11 @@ static std::vector<Vec2d> get_path_of_change_filament(const Print& print)
         if (position_before_toolchange)
             gcodegen.synchronize_toolchange_position(*position_before_toolchange, toolchange_gcode_str);
 
-        // A joined layer descends to the tower layer below it. With no macro and no nozzle change
-        // nothing has moved the head off the part yet, so travel over the tower before that descent.
-        if (joined_below_layer && !need_travel_after_change_filament_gcode && !is_nozzle_change) {
+        // The purge is written as if the head already stood at its start, but with no macro nothing has taken it
+        // there. Without a ram before it the Creator printed the first line all the way from the part to the tower.
+        // After a ram that ended at the line's far end it pressed the whole line out on one spot.
+        // A joined layer also has to be over the tower before it descends.
+        if ((tcr.is_tool_change || joined_below_layer) && !tcr.priming && !need_travel_after_change_filament_gcode) {
             std::string start_pos_str = gcodegen.travel_to(wipe_tower_point_to_object_point(gcodegen, tool_change_start_pos + plate_origin_2d), erMixed, "Move to start pos");
             check_add_eol(start_pos_str);
             wipe_next_start_point_str = start_pos_str;
@@ -3092,6 +3097,9 @@ void GCode::do_export(Print* print, const char* path, GCodeProcessorResult* resu
     }
     if (result != nullptr) {
         *result = std::move(m_processor.extract_result());
+        // They grew move by move and stay for as long as the plate is sliced, spare room and all.
+        result->moves.shrink_to_fit();
+        result->lines_ends.shrink_to_fit();
         // set the filename to the correct value
         result->filename = path;
     }
@@ -4085,6 +4093,13 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
         auto first_layer_filaments = print.get_slice_used_filaments(true);
         bool has_tpu_in_first_layer = std::any_of(first_layer_filaments.begin(), first_layer_filaments.end(), [&](unsigned int idx) { return m_config.filament_type.get_at(idx) == "TPU"; });
         this->placeholder_parser().set("has_tpu_in_first_layer", new ConfigOptionBool(has_tpu_in_first_layer));
+
+        // Creality Print projects wrap their CFS start and filament-change code in {if multicolor_method}.
+        // Orca has no such variable, so those projects failed to slice. Both K2s here have a CFS, so it's on.
+        this->placeholder_parser().set("multicolor_method", new ConfigOptionBool(true));
+        // Their filament-change code also asks {if flush_into_skeleton}; off means the full flush goes
+        // down the CFS chute, which is what Creality Print does by default.
+        this->placeholder_parser().set("flush_into_skeleton", new ConfigOptionBool(false));
 
         if (print.calib_params().mode == CalibMode::Calib_PA_Line) {
             this->placeholder_parser().set("scan_first_layer", new ConfigOptionBool(false));
@@ -7136,10 +7151,19 @@ LayerResult GCode::process_layer(
                 ObjectByExtruder &obj = object_by_extruder(by_extruder, has_support ? support_extruder : interface_extruder, &layer_to_print - layers.data(), layers.size());
                 obj.support = &support_layer.support_fills;
                 obj.support_extrusion_role = single_extruder ? erMixed : erSupportMaterial;
+                // Maelstrom: the swaps that took a share of the body print it themselves.
+                if (const auto *shares = wiping_extrusions.support_shares(&object))
+                    for (const auto &[line_of_copy, extruder] : *shares) {
+                        ObjectByExtruder &taker = object_by_extruder(by_extruder, extruder, &layer_to_print - layers.data(), layers.size());
+                        if (taker.support == nullptr) {
+                            taker.support = &support_layer.support_fills;
+                            taker.support_extrusion_role = erSupportMaterial;
+                        }
+                    }
                 if (! single_extruder && has_interface) {
                     ObjectByExtruder &obj_interface = object_by_extruder(by_extruder, interface_extruder, &layer_to_print - layers.data(), layers.size());
+                    obj_interface.support_extrusion_role = obj_interface.support == nullptr ? erSupportMaterialInterface : erMixed;
                     obj_interface.support = &support_layer.support_fills;
-                    obj_interface.support_extrusion_role = erSupportMaterialInterface;
                 }
             }
         }
@@ -7716,7 +7740,17 @@ LayerResult GCode::process_layer(
 
                     ExtrusionRole support_extrusion_role = instance_to_print.object_by_extruder.support_extrusion_role;
                     bool is_overridden = support_extrusion_role == erSupportMaterialInterface ? support_intf_overridden : support_overridden;
-                    if (is_overridden == (print_wipe_extrusions != 0)) {
+                    m_support_shares = wiping_extrusions.support_shares(layer_to_print.original_object);
+                    ScopeGuard forget_shares([this] { m_support_shares = nullptr; });
+                    if (m_support_shares != nullptr) {
+                        // Maelstrom: the shares of all parts come first, so a fresh nozzle has primed before it gets to a thin post.
+                        m_support_owner        = wiping_extrusions.get_support_extruder_overrides(layer_to_print.original_object);
+                        m_support_copy         = instance_to_print.instance_id;
+                        m_support_shares_first = print_wipe_extrusions != 0;
+                    }
+                    if (m_support_shares != nullptr && m_support_shares_first)
+                        gcode += this->extrude_support(*instance_to_print.object_by_extruder.support, erMixed);
+                    else if (m_support_shares != nullptr || is_overridden == (print_wipe_extrusions != 0)) {
                         gcode += this->extrude_support(
                             // support_extrusion_role is erSupportMaterial, erSupportTransition, erSupportMaterialInterface or erMixed for all extrusion paths.
                             *instance_to_print.object_by_extruder.support, support_extrusion_role);
@@ -9033,6 +9067,23 @@ std::string GCode::extrude_infill(const Print &print, const std::vector<ObjectBy
     return gcode;
 }
 
+bool GCode::prints_support(const ExtrusionEntity &entity) const
+{
+    if (m_support_shares == nullptr)
+        return true;
+    if (const auto *collection = dynamic_cast<const ExtrusionEntityCollection*>(&entity))
+        return std::any_of(collection->entities.begin(), collection->entities.end(),
+                           [this](const ExtrusionEntity *child) { return prints_support(*child); });
+    // Only the body is shared.
+    if (entity.role() != erSupportMaterial)
+        return !m_support_shares_first;
+    const auto taken  = m_support_shares->find({ &entity, m_support_copy });
+    const int  nozzle = int(m_writer.filament()->id());
+    if (m_support_shares_first)
+        return taken != m_support_shares->end() && taken->second == nozzle;
+    return taken == m_support_shares->end() && nozzle == m_support_owner;
+}
+
 std::string GCode::extrude_support(const ExtrusionEntityCollection &support_fills, const ExtrusionRole support_extrusion_role)
 {
     static constexpr const char* support_label            = "support material";
@@ -9071,7 +9122,7 @@ std::string GCode::extrude_support(const ExtrusionEntityCollection &support_fill
         extrusions.reserve(support_fills.entities.size());
         for (const ExtrusionEntity* ee : support_fills.entities) {
             const auto role = ee->role();
-            if ((role == support_extrusion_role) || (support_extrusion_role == erMixed && role != erIroning)) {
+            if (((role == support_extrusion_role) || (support_extrusion_role == erMixed && role != erIroning)) && prints_support(*ee)) {
                 extrusions.emplace_back(ee);
             }
         }
@@ -9080,8 +9131,18 @@ std::string GCode::extrude_support(const ExtrusionEntityCollection &support_fill
 
         std::vector<std::unique_ptr<ExtrusionEntity>> reversed;
         //ORCA: Respect no_sort to preserve support base outline->fill order.
-        if (!support_fills.no_sort)
-            chain_and_reorder_extrusion_entities(extrusions, m_last_pos.to_point(), reversed);
+        if (!support_fills.no_sort) {
+            const size_t turn = size_t(std::max(m_layer_index, 0));
+            const auto   start = m_nozzle_unprimed ? support_purge_start(extrusions, turn) : std::nullopt;
+            if (start) {
+                m_purge_visit = start->visit;
+                const ExtrusionEntity* first = extrusions[start->piece];
+                extrusions.erase(extrusions.begin() + start->piece);
+                chain_and_reorder_extrusion_entities(extrusions, first->last_point(), reversed);
+                extrusions.insert(extrusions.begin(), first);
+            } else
+                chain_and_reorder_extrusion_entities(extrusions, m_last_pos.to_point(), reversed);
+        }
 
         for (const ExtrusionEntity *ee : extrusions) {
             ExtrusionRole role = ee->role();
@@ -9096,14 +9157,21 @@ std::string GCode::extrude_support(const ExtrusionEntityCollection &support_fill
             const ExtrusionLoop* loop = dynamic_cast<const ExtrusionLoop*>(ee);
             const ExtrusionEntityCollection* collection = dynamic_cast<const ExtrusionEntityCollection*>(ee);
 
-            if (path) {
+            if (path && m_nozzle_unprimed && role == erSupportMaterial) {
+                ExtrusionPath moved(*path);
+                moved.polyline = Polyline3(trunk_purge_start(path->polyline.to_polyline(), path->width, m_purge_visit));
+                gcode += extrude_path(moved, label, speed_for_path(path->length(), role));
+            }
+            else if (path) {
                 gcode += extrude_path(*path, label, speed_for_path(path->length(), role));
             }
             else if (multipath) {
                 gcode += extrude_multi_path(*multipath, label, speed_for_path(multipath->length(), role));
             }
             else if (loop) {
-                gcode += extrude_loop(*loop, label, speed_for_path(loop->length(), role));
+                const bool  purges = m_nozzle_unprimed && role == erSupportMaterial;
+                const Point start  = purges ? loop_purge_start(*loop, m_purge_visit) : Point();
+                gcode += extrude_loop(*loop, label, speed_for_path(loop->length(), role), {}, purges ? &start : nullptr);
             }
             else if (collection) {
                 gcode += extrude_support(*collection, support_extrusion_role);
@@ -9250,6 +9318,7 @@ static bool overhang_fan_active(float overlap, int overhang_fan_threshold, Extru
 
 std::string GCode::_extrude(const ExtrusionPath &path, const std::string &path_description, double speed)
 {
+    m_nozzle_unprimed = false;
     std::vector<std::vector<double>> uncut_line_lengths;
     const ExtrusionPaths pieces = this->belt_cut_at_band_edges(path, uncut_line_lengths);
     if (pieces.size() < 2)
@@ -9672,6 +9741,11 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
     if (FILAMENT_CONFIG(filament_max_volumetric_speed) > 0) {
         // cap speed with max_volumetric_speed anyway (even if user is not using autospeed)
         speed = std::min(speed, FILAMENT_CONFIG(filament_max_volumetric_speed) / _mm3_per_mm);
+    }
+    if (m_slow_purge_left > 0. && (path.role() == erSupportMaterial || path.role() == erInternalInfill || path.role() == erSolidInfill)) {
+        // Purge as gently as the tower would have.
+        speed = std::min(speed, m_config.wipe_tower_max_purge_speed.value);
+        m_slow_purge_left -= _mm3_per_mm * unscale<double>(path.length());
     }
     // ORCA: resonance‑avoidance on short external perimeters
 {
@@ -11014,6 +11088,12 @@ std::string GCode::set_extruder(unsigned int new_filament_id, double print_z, bo
     if (!m_writer.need_toolchange(new_filament_id))
         return "";
 
+    // With no tower the swapped-in nozzle primes on support or infill. It has sat idle, so at full speed
+    // that first stretch came out starved, with gaps, and peeled off the layer below (MK plate 2).
+    m_slow_purge_left = m_config.enable_prime_tower ? 0. : 2. * m_config.prime_volume.value;
+    m_nozzle_unprimed = !m_config.enable_prime_tower;
+    m_purge_visit     = size_t(std::max(m_layer_index, 0)); // for supports that are printed in a fixed order
+
     const std::optional<ToolchangePositionState> position_before_toolchange =
         this->capture_toolchange_position();
 
@@ -11371,6 +11451,8 @@ std::string GCode::set_extruder(unsigned int new_filament_id, double print_z, bo
         snprintf(key_value, sizeof(key_value), "flush_length_%d", flush_idx + 1);
         dyn_config.set_key_value(key_value, new ConfigOptionFloat(0.f));
     }
+    // Creality Print change code has a fifth flush step; the whole flush already fits in the first four.
+    dyn_config.set_key_value("flush_length_5", new ConfigOptionFloat(0.f));
 
     // Process the custom change_filament_gcode.
     std::string change_filament_gcode = m_config.change_filament_gcode.value;

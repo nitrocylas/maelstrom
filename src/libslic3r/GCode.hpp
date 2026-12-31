@@ -664,6 +664,8 @@ protected:
 
     std::string     extrude_perimeters(const Print& print, const std::vector<ObjectByExtruder::Island::Region>& by_region, bool is_first_layer, bool is_infill_first, bool unsupported_loops_only = false);
     std::string     extrude_infill(const Print& print, const std::vector<ObjectByExtruder::Island::Region>& by_region, bool ironing);
+    // Whether the nozzle in use prints this piece of support, see m_support_shares.
+    bool            prints_support(const ExtrusionEntity& entity) const;
     std::string     extrude_support(const ExtrusionEntityCollection& support_fills, const ExtrusionRole support_extrusion_role);
 
     // Farthest-point timelapse: find the extrusion point farthest from camera (0,0)
@@ -968,6 +970,18 @@ protected:
 
     // The last extrusion segment was inside the belt's first-layer fan band (see _extrude()).
     bool m_belt_in_band{false};
+    // mm3 of purge-target support/infill still to print slowly after a swap with no tower.
+    double m_slow_purge_left{0.};
+    // Nothing printed yet since a swap with no tower: the nozzle is short of plastic, see support_purge_start().
+    bool m_nozzle_unprimed{false};
+    // SupportPurgeStart::visit of the piece it starts on.
+    size_t m_purge_visit{0};
+    // Which nozzle took which line of the support being printed, and who prints the rest. Null: one nozzle prints all.
+    const WipingExtrusions::SupportShares* m_support_shares{nullptr};
+    int    m_support_owner{-1};
+    size_t m_support_copy{0};
+    // Printing only what the nozzle took. The rest comes in the second round over the parts.
+    bool   m_support_shares_first{false};
     // The path that the travel being emitted leads to, for the writer's first-layer test on a
     // belt; null for any other travel.
     const ExtrusionPath *m_belt_travel_target{nullptr};

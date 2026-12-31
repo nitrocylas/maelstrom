@@ -18,6 +18,7 @@
 #include "CogMarker.hpp"
 #include "ToolMarker.hpp"
 #endif // VGCODE_ENABLE_COG_AND_TOOL_MARKERS
+#include "../include/MoveSettings.hpp"
 #include "../include/PathVertex.hpp"
 #include "../include/ColorRange.hpp"
 #include "../include/ColorPrint.hpp"
@@ -173,6 +174,8 @@ public:
     size_t get_vertices_count() const { return m_vertices.size(); }
     const PathVertex& get_current_vertex() const { return get_vertex_at(get_current_vertex_id()); }
     size_t get_current_vertex_id() const { return static_cast<size_t>(m_view_range.get_visible()[1]); }
+    const MoveSettings& get_move_settings(const PathVertex& v) const { return m_move_settings[v.settings_id]; }
+    float get_layer_time(const PathVertex& v) const { return m_layers.get_layer_time(m_settings.time_mode, static_cast<size_t>(v.layer_id)); }
     const PathVertex& get_vertex_at(size_t id) const {
         return (id < m_vertices.size()) ? m_vertices[id] : PathVertex::DUMMY_PATH_VERTEX;
     }
@@ -329,6 +332,7 @@ private:
     // cpu buffer to store vertices
     //
     std::vector<PathVertex> m_vertices;
+    MoveSettingsList m_move_settings;
 
     // Cache for the colors to reduce the need to recalculate colors of all the vertices.
     std::vector<ColorWithAlpha> m_vertices_colors;

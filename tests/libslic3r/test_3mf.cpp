@@ -12,6 +12,7 @@
 #include "libslic3r/GCode/ThumbnailData.hpp"
 #include "libslic3r/Format/STL.hpp"
 #include "libslic3r/Utils.hpp"
+#include "libslic3r/FlushToDisk.hpp"
 #include "libslic3r/miniz_extension.hpp"
 #include "libslic3r/Zipper.hpp"
 #include "libslic3r/PrintConfig.hpp"
@@ -254,6 +255,40 @@ TEST_CASE("Volumetric per-extruder exclusions survive a 3MF round-trip", "[3mf][
     const auto *legacy = reloaded.option<ConfigOptionPoints>("bed_exclude_area");
     REQUIRE(legacy != nullptr);
     CHECK(legacy->serialize() == "0x0,10x0,10x10,0x10");
+}
+
+TEST_CASE("A project that is waited for on the disk takes the old file's place", "[3mf][FlushToDisk]")
+{
+    ScopedSlic3rTemporaryDir temporary_dir("orca_flush");
+    const boost::filesystem::path path = temporary_dir.path() / "cover.3mf";
+    const std::string path_string = path.string();
+    { boost::nowide::ofstream(path_string) << "old"; }
+
+    CHECK_FALSE(flush_to_disk((temporary_dir.path() / "missing.3mf").string()));
+    CHECK(flush_to_disk(path_string));
+    CHECK(boost::filesystem::file_size(path) == 3); // looked at, not written
+
+    Model model;
+    ModelObject *object = model.add_object();
+    object->add_volume(make_cube(10.0, 10.0, 10.0));
+    object->add_instance();
+    model.set_backup_path((temporary_dir.path() / "backup").string());
+    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
+    auto plate = std::make_unique<PlateData>();
+    plate->plate_index = 0;
+    StoreParams store_params;
+    store_params.path = path_string.c_str();
+    store_params.model = &model;
+    store_params.config = &config;
+    store_params.plate_data_list.push_back(plate.get());
+    store_params.strategy = SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::FlushToDisk;
+    REQUIRE(store_bbs_3mf(store_params));
+    CHECK(boost::filesystem::file_size(path) > 3);
+    CHECK_FALSE(boost::filesystem::exists(path_string + ".tmp"));
+
+    // An automatic backup comes every few minutes and must not wait for a busy drive.
+    SaveStrategy backup = SaveStrategy::Backup;
+    CHECK_FALSE(backup & SaveStrategy::FlushToDisk);
 }
 
 SCENARIO("Mirrored instance transforms survive 3mf round trips", "[3mf][Regression]") {

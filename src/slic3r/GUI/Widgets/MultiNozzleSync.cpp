@@ -1,4 +1,5 @@
 #include "MultiNozzleSync.hpp"
+#include "slic3r/GUI/Theme.hpp"
 
 #include "../GUI.hpp"
 #include "../GUI_App.hpp"
@@ -155,7 +156,7 @@ ManualNozzleCountDialog::ManualNozzleCountDialog(wxWindow *parent, NozzleVolumeT
         m_e3d_choice = add_count_choice(nvtE3DHighFlow, e3d_count);
 
     m_error_label = new wxStaticText(this, wxID_ANY, "");
-    m_error_label->SetForegroundColour(wxColour("#E14747"));
+    m_error_label->SetForegroundColour(wxColour("#D01B1B"));
     m_error_label->Hide();
 
     auto update_nozzle_error = [this, force_no_zero, content, max_nozzle_count](wxCommandEvent &e) {
@@ -598,7 +599,7 @@ void HotEndTable::MarkRelatedItems(const NozzleOption& option)
         item->SetBackgroundColor(bg_green);
         item->SetBorderColor(bd_green);
         for (auto child : item->GetChildren()) {
-            child->SetBackgroundColour("#E5F0EE");
+            child->SetBackgroundColour(::Slic3r::Theme::colour(0xE5F0EE));
         }
     }
     wxGetApp().UpdateDarkUIWin(this);

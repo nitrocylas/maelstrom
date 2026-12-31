@@ -140,7 +140,7 @@ struct SupportParameters {
         SupportMaterialPattern  support_pattern = object_config.support_base_pattern;
         this->with_sheath = object_config.tree_support_wall_count > 0;
         this->base_fill_pattern =
-            support_pattern == smpHoneycomb ? ipHoneycomb :
+            support_pattern == smpHoneycomb || support_pattern == smpHoneycombWalls ? ipHoneycomb :
             this->support_density > 0.95 || this->with_sheath ? ipRectilinear : ipSupportBase;
         this->interface_fill_pattern = (this->top_interface_density > 0.95 ? ipRectilinear : ipSupportBase);
         this->raft_interface_fill_pattern = this->raft_interface_density > 0.95 ? ipRectilinear : ipSupportBase;

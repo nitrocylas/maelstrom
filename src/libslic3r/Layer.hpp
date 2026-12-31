@@ -174,6 +174,13 @@ public:
     // island, the 3D connected body (across all layers) it belongs to, indexing
     // PrintObject::separated_body_bboxes(). Populated by PrintObject::prepare_infill() only when needed.
     std::vector<size_t>      lslices_separated_component_ids;
+    // Maelstrom: where a purge may go when there is no prime tower, at least flush_into_infill_depth away from
+    // every outside face. Set by Print::_plan_infill_purge(); while has_purge_area is false any infill may be used.
+    // Purge zones (modifiers with purge_zone on) count as deep whatever their depth, and only inside them,
+    // in purge_zone_area, may internal solid infill take a purge too.
+    ExPolygons               purge_area;
+    ExPolygons               purge_zone_area;
+    bool                     has_purge_area = false;
 
     // BBS
     ExPolygons              loverhangs;
@@ -320,6 +327,10 @@ public:
     size_t                      interface_id() const { return m_interface_id; }
 
     void simplify_support_extrusion_path() { this->simplify_support_entity_collection(&support_fills); }
+
+    // Everything the supports cover on this layer. Slim, strong and hybrid trees leave support_islands empty.
+    ExPolygons  covered_area() const;
+    BoundingBox covered_box() const;
 
 protected:
     friend class PrintObject;

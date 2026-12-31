@@ -4,6 +4,7 @@
 #include "../Model.hpp"
 #include "../Preset.hpp"
 #include "../Utils.hpp"
+#include "../FlushToDisk.hpp"
 #include "../LocalesUtils.hpp"
 #include "../FilamentMixer.hpp"
 #include "../GCode.hpp"
@@ -6356,6 +6357,11 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                                           store_params.thumbnail_data, store_params.no_light_thumbnail_data, store_params.top_thumbnail_data, store_params.pick_thumbnail_data,
                                           store_params.proFn,
             store_params.calibration_thumbnail_data, store_params.id_bboxes, store_params.project, store_params.export_plate_idx);
+        if (result && (store_params.strategy & SaveStrategy::FlushToDisk) && !flush_to_disk(filename + ".tmp")) {
+            add_error("The file couldn't be written to the disk");
+            boost::filesystem::remove(filename + ".tmp", ec);
+            return false;
+        }
         if (result) {
             boost::filesystem::rename(filename + ".tmp", filename, ec);
             if (ec) {

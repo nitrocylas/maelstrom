@@ -38,8 +38,8 @@
 	"overhang_3_4_speed": "15",
 	"precise_outer_wall": "0",
 	"preheat_time": "20",
-	"prime_tower_brim_width": "5",
-	"prime_tower_width": "28",
+	"prime_tower_brim_width": "8",
+	"prime_tower_width": "35",
 	"prime_volume": "55",
 	"print_settings_id": "0.4mm Standard @FF C5 0.8 nozzle",
 	"seam_gap": "15%",
@@ -62,5 +62,6 @@
 	"wipe_tower_cone_angle": "12",
 	"wipe_tower_extra_rib_length": "10",
 	"wipe_tower_extra_spacing": "120%",
-	"wipe_tower_wall_type": "cone"
+	"wipe_tower_wall_type": "rib",
+	"prime_tower_skip_points": "0"
 }

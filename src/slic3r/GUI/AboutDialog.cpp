@@ -10,6 +10,7 @@
 #include "format.hpp"
 #include "Widgets/Button.hpp"
 #include "libslic3r_version.h"
+#include "maelstrom_version.h"
 
 #include "slic3r/GUI/GUI_Utils.hpp"
 #include "libslic3r/libslic3r.h"
@@ -33,6 +34,11 @@
 
 namespace Slic3r {
 namespace GUI {
+
+// The AGPL asks for a way to the source. This is the release we are built on; point it at our own
+// repository once there is a public one.
+static const char* const SOURCE_CODE_URL = "https://github.com/OrcaSlicer/OrcaSlicer/tree/v" SoftFever_VERSION;
+static const char* const ORCA_HOME_URL   = "https://www.orcaslicer.com";
 
 AboutDialogLogo::AboutDialogLogo(wxWindow* parent)
     : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize)
@@ -119,6 +125,7 @@ void CopyrightsDialog::fill_entries()
         { "GNU gettext",                                    "",      "https://www.gnu.org/software/gettext" },
         { "ImGUI",                                          "",      "https://github.com/ocornut/imgui" },
         { "ImGuizmo",                                       "",      "https://github.com/CedricGuillemet/ImGuizmo" },
+        { "libdatachannel",                                 "",      "https://github.com/paullouisageneau/libdatachannel" },
         { "Libigl",                                         "",      "https://libigl.github.io" },
         { "libnest2d",                                      "",      "https://github.com/tamasmeszaros/libnest2d" },
         { "lib_fts",                                        "",      "https://www.forrestthewoods.com" },
@@ -127,9 +134,13 @@ void CopyrightsDialog::fill_entries()
         { "Nanosvg",                                        "",      "https://github.com/memononen/nanosvg" },
         { "nlohmann/json",                                  "",      "https://json.nlohmann.me" },
         { "Qhull",                                          "",      "http://qhull.org" },
+        { "Obico (spaghetti detection model)",              "",      "https://github.com/TheSpaghettiDetective/obico-server" },
+        { "ONNX Runtime",                                   "",      "https://onnxruntime.ai" },
+        { "libsrtp",                                        "",      "https://github.com/cisco/libsrtp" },
         { "Open Cascade",                                   "",      "https://www.opencascade.com" },
         { "OpenGL",                                         "",      "https://www.opengl.org" },
         { "PoEdit",                                         "",      "https://poedit.net" },
+        { "OrcaSlicer",                                     "",      "https://github.com/OrcaSlicer/OrcaSlicer" },
         { "PrusaSlicer",                                    "",      "https://www.prusa3d.com" },
         { "Real-Time DXT1/DXT5 C compression library",      "",      "https://github.com/Cyan4973/RygsDXTc" },
         { "SemVer",                                         "",      "https://semver.org" },
@@ -167,9 +178,9 @@ wxString CopyrightsDialog::get_html_text()
                 "<font size=\"3\">",
          bgr_clr_str, text_clr_str, text_clr_str,
         _L("License"),
-        _L("Orca Slicer is licensed under "),
+        _L("Maelstrom is licensed under "),
         "https://www.gnu.org/licenses/agpl-3.0.html",_L("GNU Affero General Public License, version 3"),
-        _L("Orca Slicer is based on PrusaSlicer and BambuStudio"),
+        wxGetTranslation(L("Maelstrom is based on OrcaSlicer, which is based on PrusaSlicer and BambuStudio")),
         _L("Libraries"),
         _L("This software uses open source components whose copyright and other proprietary rights belong to their respective owners"));
 
@@ -263,8 +274,11 @@ AboutDialog::AboutDialog()
         // _build_string_font.SetStyle(wxFONTSTYLE_ITALIC);
 
         vesizer->Add(0, 0, 1, wxEXPAND, FromDIP(5));
-        auto          version_string = std::string(SoftFever_VERSION); // _L("Orca Slicer ") + " " + std::string(SoftFever_VERSION);
+        auto          version_string = std::string(FLEET_APP_VERSION);
         wxStaticText* version = new wxStaticText(this, wxID_ANY, version_string.c_str(), wxDefaultPosition, wxDefaultSize);
+        // TRN %s is the OrcaSlicer version number
+        wxStaticText* based_on = new wxStaticText(this, wxID_ANY, wxString::Format(wxGetTranslation(L("Based on OrcaSlicer %s")), SoftFever_VERSION), wxDefaultPosition, wxDefaultSize);
+        based_on->SetFont(_build_string_font);
         // TRN %s is the commit the application was built from
         wxStaticText* credits_string = new wxStaticText(this, wxID_ANY, wxString::Format(_L("Build %s"), build_commit_label), wxDefaultPosition, wxDefaultSize);
         credits_string->SetFont(_build_string_font);
@@ -272,12 +286,16 @@ AboutDialog::AboutDialog()
         version_font = version_font.Scaled(1.85f); // SetPointSize(20) not works on macOS because it uses a 72 PPI reference
         version->SetFont(version_font);
         version->SetForegroundColour(wxColour("#949494"));
+        based_on->SetForegroundColour(wxColour("#949494"));
         credits_string->SetForegroundColour(wxColour("#949494"));
         version->SetBackgroundColour(wxColour("#FFFFFF"));
+        based_on->SetBackgroundColour(wxColour("#FFFFFF"));
         credits_string->SetBackgroundColour(wxColour("#FFFFFF"));
 
         vesizer->Add(version, 0, wxRIGHT | wxALIGN_RIGHT, FromDIP(20));
         vesizer->AddSpacer(FromDIP(5));
+        vesizer->Add(based_on, 0, wxRIGHT | wxALIGN_RIGHT, FromDIP(20));
+        vesizer->AddSpacer(FromDIP(2));
         vesizer->Add(credits_string, 0, wxRIGHT | wxALIGN_RIGHT, FromDIP(20));
         vesizer->Add(0, 0, 1, wxEXPAND, FromDIP(5));
     }
@@ -287,9 +305,10 @@ AboutDialog::AboutDialog()
     text_sizer_horiz->Add( 0, 0, 0, wxLEFT, FromDIP(20));
 
     std::vector<wxString> text_list;
+    text_list.push_back(wxGetTranslation(L("Maelstrom is a modified version of OrcaSlicer that keeps several printers of different brands connected at once. It is not made or endorsed by the OrcaSlicer team. The slicer underneath is their work, and the story of where it comes from is theirs:")));
     text_list.push_back(_L("Open-source slicing stands on a tradition of collaboration and attribution. Slic3r, created by Alessandro Ranellucci and the RepRap community, laid the foundation. PrusaSlicer by Prusa Research built on that work, Bambu Studio forked from PrusaSlicer, and SuperSlicer extended it with community-driven enhancements. Each project carried the work of its predecessors forward, crediting those who came before."));
-    text_list.push_back(_L("OrcaSlicer began in that same spirit, drawing from PrusaSlicer, BambuStudio, SuperSlicer, and CuraSlicer. But it has since grown far beyond its origins — introducing advanced calibration tools, precise wall and seam control and hundreds of other features."));
-    text_list.push_back(_L("Today, OrcaSlicer is the most widely used and actively developed open-source slicer in the 3D printing community. Many of its innovations have been adopted by other slicers, making it a driving force for the entire industry."));
+    text_list.push_back(wxGetTranslation(L("OrcaSlicer began in that same spirit, drawing from PrusaSlicer, BambuStudio, SuperSlicer, and CuraSlicer. But it has since grown far beyond its origins — introducing advanced calibration tools, precise wall and seam control and hundreds of other features.")));
+    text_list.push_back(wxGetTranslation(L("Today, OrcaSlicer is the most widely used and actively developed open-source slicer in the 3D printing community. Many of its innovations have been adopted by other slicers, making it a driving force for the entire industry.")));
 
     text_sizer->Add( 0, 0, 0, wxTOP, FromDIP(33));
     bool is_zh = wxGetApp().app_config->get("language") == "zh_CN";
@@ -332,7 +351,7 @@ AboutDialog::AboutDialog()
 
     copyright_hor_sizer->Add(copyright_ver_sizer, 0, wxLEFT, FromDIP(20));
 
-    wxStaticText *html_text = new wxStaticText(this, wxID_ANY, _L("Copyright(C) 2026 OrcaSlicer Pte Ltd All Rights Reserved"), wxDefaultPosition, wxDefaultSize);
+    wxStaticText *html_text = new wxStaticText(this, wxID_ANY, wxGetTranslation(L("Copyright(C) 2026 OrcaSlicer Pte Ltd All Rights Reserved")), wxDefaultPosition, wxDefaultSize);
     html_text->SetForegroundColour(wxColour(107, 107, 107));
 
     copyright_ver_sizer->Add(html_text, 0, wxALL , 0);
@@ -347,13 +366,19 @@ AboutDialog::AboutDialog()
           m_html->SetBorders(2);
           wxColour   bgr_clr = GetBackgroundColour();
           const auto bgr_clr_str = encode_color(ColorRGB(bgr_clr.Red(), bgr_clr.Green(), bgr_clr.Blue()));
+          // The hover shade, the plain accent is too dim for small text on the dark window.
+          const wxColour link_clr = StateColor::darkModeColorFor(wxColour("#26A69A"));
+          const auto link_clr_str = encode_color(ColorRGB(link_clr.Red(), link_clr.Green(), link_clr.Blue()));
           const auto text = from_u8(
               (boost::format(
               "<html>"
               "<body bgcolor= \"" + bgr_clr_str + "\" >"
-              "<p style=\"text-align:left\"><a style=\"color:#009789\" href=\"https://www.orcaslicer.com\">https://www.orcaslicer.com</ a></p>"
+              "<p style=\"text-align:left\">"
+              "<a style=\"color:%1%\" href=\"%2%\">%3%</a>&nbsp;&nbsp;&nbsp;"
+              "<a style=\"color:%1%\" href=\"%4%\">%4%</a></p>"
               "</body>"
               "</html>")
+              % link_clr_str % SOURCE_CODE_URL % _utf8(L("Source code")) % ORCA_HOME_URL
             ).str());
           m_html->SetPage(text);
           copyright_ver_sizer->Add(m_html, 0, wxEXPAND, 0);

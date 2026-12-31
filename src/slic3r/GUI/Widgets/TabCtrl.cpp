@@ -1,4 +1,5 @@
 #include "TabCtrl.hpp"
+#include "slic3r/GUI/Theme.hpp"
 
 #include "slic3r/GUI/Widgets/StaticBox.hpp"
 #include <wx/anybutton.h>
@@ -100,13 +101,22 @@ bool TabCtrl::SetFont(wxFont const& font)
     return true;
 }
 
+StateColor TabCtrl::ItemTextColour(const wxColour& selected)
+{
+    // Hover only for the other tabs, the selected one keeps its color.
+    StateColor colour(std::make_pair(wxColour("#262E30"), (int) (StateColor::Hovered | StateColor::NotChecked)),
+                      std::make_pair(wxColour("#6B6B6A"), (int) StateColor::NotChecked),
+                      std::make_pair(selected, (int) StateColor::Normal));
+    colour.setTakeFocusedAsHovered(false);
+    return colour;
+}
+
 int TabCtrl::AppendItem(const wxString& item, int image, int selImage, void* clientData)
 {
     Button* btn = new Button();
     btn->Create(this, item, "", wxBORDER_NONE);
     btn->SetFont(GetFont());
-    btn->SetTextColor(
-        StateColor(std::make_pair(0x6B6B6C, (int) StateColor::NotChecked), std::make_pair(wxColour("#262E30"), (int) StateColor::Normal)));
+    btn->SetTextColor(ItemTextColour(wxColour("#262E30")));
     btn->SetBackgroundColor(StateColor());
     btn->SetCornerRadius(0);
     btn->SetPaddingSize({TAB_BUTTON_PADDING});
@@ -364,7 +374,7 @@ void TabCtrl::doRender(wxDC& dc)
 #else
     dc.SetPen(wxPen(border_color.colorForStates(states), border_width));
     dc.DrawLine(0, size.y - BS2, size.x, size.y - BS2);
-    wxColour c("#009688"); // ORCA selected tab underline stroke color
+    wxColour c(::Slic3r::Theme::colour(0x009688)); // ORCA selected tab underline stroke color
     dc.SetPen(wxPen(c, 1));
     dc.SetBrush(c);
     dc.DrawRoundedRectangle(x1 - radius, size.y - BS2 - border_width * 3, x2 + radius * 2 - x1, border_width * 3, radius);

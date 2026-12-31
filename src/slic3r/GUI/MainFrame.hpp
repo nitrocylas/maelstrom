@@ -44,6 +44,12 @@
 #endif
 #define TAB_ID_PREPARE       "prepare"
 #define TAB_ID_PREVIEW       "preview"
+#define TAB_ID_FLEET         "fleet"
+#define TAB_ID_MODELS        "models"
+// Our own page for any printer in Fleet. The two below are the ones Orca came with: the Bambu page, and
+// the web page of a printer whose preset has an address.
+#define TAB_ID_DEVICE        "device"
+#define TAB_ID_WORKSHOP      "workshop"
 #define TAB_ID_MONITOR       "monitor"
 // Printer-agents mode shows the legacy web page alongside the native Device tab, so it needs an
 // id of its own: sharing TAB_ID_MONITOR makes every name lookup resolve to whichever of the two
@@ -77,7 +83,13 @@ class DiffPresetDialog;
 class ParamsPanel;
 class MonitorPanel;
 class MultiMachinePage;
+class DevicePanel;
+class FleetPanel;
+class WorkshopPanel;
+class ModelsPanel;
 class ProjectPanel;
+class ProjectTabSwitcher;
+enum class TabRoom;
 class CalibrationPanel;
 class PrinterWebView;
 class FilamentGroupPopup;
@@ -234,6 +246,9 @@ class MainFrame : public DPIFrame
     bool can_export_all_gcode() const;
     bool can_print_3mf() const;
     bool can_send_gcode() const;
+    // Whether Print goes to the Fleet tab. An address in the printer preset still wins, it was typed in on purpose.
+    bool prints_to_fleet() const;
+    void open_fleet_send();
     //bool can_export_gcode_sd() const;
     //bool can_eject() const;
     bool can_slice() const;
@@ -304,6 +319,7 @@ class MainFrame : public DPIFrame
     };
 
     FileHistory m_recent_projects;
+    void        draw_recent_project(const wxString& filename, const std::vector<std::string>& recent_projects);
 
     enum class ESettingsLayout
     {
@@ -362,9 +378,12 @@ public:
         eSendToPrinterAll    = 6,
         eUploadGcode         = 7,
         eExportAllSlicedFile = 8,
-        ePrintMultiMachine   = 9
+        ePrintMultiMachine   = 9,
+        eSendToFleet         = 10 // the printers from the Fleet tab
     };
 
+    // After a printer was added to the Fleet tab or removed from it.
+    void on_fleet_changed();
     void update_layout();
 
 	// Called when closing the application and when switching the application language.
@@ -374,6 +393,15 @@ public:
 
     // BBS
     BBLTopbar* topbar() { return m_topbar; }
+
+    // Project tabs in the title bar (ProjectTabSwitcher).
+    void on_project_title_changed();
+    TabRoom show_or_make_room(const std::string& project_file);
+    int  open_project_tab() const; // its number, 0 before there are any
+    bool is_opening_project() const; // what is on the plate belongs to no project right now
+    void project_file_is_newer(); // than what the open tab has stored: he just saved or opened it
+    void restore_project_tabs(bool recovered, const std::string& tab_copy = {}); // once the startup has put its project on the plate
+    bool keep_project_tabs();                  // before closing, false when the open project still needs saving
 
     // for cali to update tab when save new preset
     void update_filament_tab_ui();
@@ -432,6 +460,8 @@ public:
     void        load_config(const DynamicPrintConfig& config);
     //BBS: jump to monitor
     void        jump_to_monitor(std::string dev_id = "");
+    // The Device tab with this printer from Fleet.
+    void        open_device(const std::string& printer);
     void        jump_to_multipage();
     //BBS: hint when jump to 3Deditor under preview only mode
     bool        preview_only_hint();
@@ -472,7 +502,10 @@ public:
     void publish_project();
 
     void        add_to_recent_projects(const wxString& filename);
-    void        get_recent_projects(boost::property_tree::wptree &tree, int images);
+    // The picture a project file brought along, as a data address. Empty when it has none.
+    std::string recent_thumbnail(const wxString& filename);
+    // In a tab of its own when there is something on the plate already.
+    void        start_project_from_home();
     void        open_recent_project(size_t file_id, wxString const & filename);
     void        remove_recent_project(size_t file_id, wxString const &filename);
 
@@ -511,6 +544,7 @@ public:
 
     // BBS. Replace title bar and menu bar with top bar.
     BBLTopbar*            m_topbar{ nullptr };
+    std::unique_ptr<ProjectTabSwitcher> m_project_tabs; // from restore_project_tabs() on
     PrintHostQueueDialog* printhost_queue_dlg() { return m_printhost_queue_dlg; }
     Plater*               m_plater { nullptr };
     // Lazy pages, created once and kept for the frame's life; their panels are reached
@@ -525,6 +559,10 @@ public:
     void set_undo_redo_enabled(bool undo, bool redo);
     //BBS: GUI refactor
     LazyPage<MonitorPanel>* m_monitor_page{ nullptr };
+    LazyPage<FleetPanel>* m_fleet_page{ nullptr };
+    LazyPage<ModelsPanel>* m_models_page{ nullptr };
+    LazyPage<DevicePanel>* m_device_page{ nullptr };
+    LazyPage<WorkshopPanel>* m_workshop_page{ nullptr };
 
     //AuxiliaryPanel*       m_auxiliary{ nullptr };
     LazyPage<MultiMachinePage>* m_multi_machine_page{ nullptr };

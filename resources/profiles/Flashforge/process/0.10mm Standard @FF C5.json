@@ -1,0 +1,46 @@
+{
+	"type": "process",
+	"name": "0.10mm Standard @FF C5",
+	"inherits": "0.12mm Standard @FF C5",
+	"from": "system",
+	"setting_id": "DOsmZCTn0ktwAvnL",
+	"instantiation": "true",
+	"default_acceleration": "5000",
+	"outer_wall_speed": "60",
+	"initial_layer_print_height": "0.2",
+	"initial_layer_speed": "40",
+	"gap_infill_speed": "120",
+	"sparse_infill_speed": "100",
+	"inner_wall_speed": "120",
+	"print_settings_id": "0.10mm Standard @FF C5",
+	"internal_solid_infill_speed": "120",
+	"standby_temperature_delta": "-100",
+	"support_top_z_distance": "0.1",
+	"support_base_pattern": "default",
+	"top_surface_speed": "120",
+	"prime_tower_width": "35",
+	"bottom_shell_layers": "5",
+	"outer_wall_acceleration": "3000",
+	"inner_wall_acceleration": "0",
+	"layer_height": "0.1",
+	"brim_type": "auto_brim",
+	"support_bottom_z_distance": "0.1",
+	"top_shell_layers": "7",
+	"initial_layer_infill_speed": "70",
+	"internal_solid_infill_acceleration": "0",
+	"prime_tower_brim_width": "8",
+	"print_extruder_id": [
+		"1"
+	],
+	"print_extruder_variant": [
+		"Direct Drive Standard"
+	],
+	"wipe_tower_extra_rib_length": "10",
+	"wipe_tower_wall_type": "rib",
+	"slowdown_for_curled_perimeters": "0",
+	"compatible_printers": [
+		"Flashforge Creator 5 0.4 nozzle",
+		"Flashforge Creator 5 Pro 0.4 nozzle"
+	],
+	"prime_tower_skip_points": "0"
+}

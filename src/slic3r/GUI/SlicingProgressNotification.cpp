@@ -1,4 +1,5 @@
 #include "SlicingProgressNotification.hpp"
+#include "slic3r/GUI/Theme.hpp"
 #include <imgui.h>
 #include "slic3r/GUI/NotificationManager.hpp"
 #include <algorithm>
@@ -384,7 +385,7 @@ void Slic3r::GUI::NotificationManager::SlicingProgressNotification::render_bar(c
 
 	ImGuiWrapper& imgui = *wxGetApp().imgui();
 
-	ImColor progress_color = ImColor(0, 150, 136, (int)(255 * m_current_fade_opacity));
+	ImColor progress_color = ImColor(::Slic3r::Theme::to_abgr(::Slic3r::Theme::from_token(0x009688), (int)(255 * m_current_fade_opacity)));
 	ImColor bg_color = ImColor(217, 217, 217, (int)(255 * m_current_fade_opacity));
 
 	ImVec2 lineStart = pos;

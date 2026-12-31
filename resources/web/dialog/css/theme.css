@@ -39,7 +39,7 @@
   --plugin-status-inactive-bg: #edf1f5;
   --plugin-status-inactive-text: #44505c;
   --plugin-source-mine-bg: rgba(0, 137, 123, 0.12);
-  --plugin-source-mine-text: #00897b;
+  --plugin-source-mine-text: color-mix(in srgb, var(--mael-accent, #B8505A) 86%, black);
   --plugin-source-neutral-bg: #edf1f5;
   --plugin-source-neutral-text: #44505c;
   --plugin-source-subscribed-bg: rgba(37, 99, 170, 0.12);
@@ -65,15 +65,15 @@
 }
 
 :root[data-orca-theme="dark"] {
-  /* The app-injected border (var(--orca-border) ≈ #36363B in dark) sits almost on top of
+  /* The app-injected border (var(--orca-border) ≈ #1B2C34 in dark) sits almost on top of
      the dark panels; lift the border roles a touch so dividers/outlines stay visible. */
-  --border: #4a4a51;
-  --border-strong: #4a4a51;
-  --border-soft: #4a4a51;
-  --col-sep: #4a4a51;
-  --row-hover: #2b3340;
-  --row-selected: #244945;
-  --plugin-link-text: #5eead4;
+  --border: var(--mael-dark-line, #554246);
+  --border-strong: var(--mael-dark-line, #554246);
+  --border-soft: var(--mael-dark-line, #554246);
+  --col-sep: var(--mael-dark-line, #554246);
+  --row-hover: color-mix(in srgb, var(--mael-dark-raised, #2D2426) 76%, var(--mael-dark-line, #554246));
+  --row-selected: color-mix(in srgb, var(--mael-accent, #B8505A) 25%, var(--mael-dark-page, #241D1F));
+  --plugin-link-text: color-mix(in srgb, var(--mael-accent, #B8505A) 55%, white);
   --plugin-status-danger: #ff7b72;
   --plugin-status-ok: #37c871;
   --plugin-status-warn: #f0b45a;
@@ -81,25 +81,25 @@
   --plugin-status-danger-bg: rgba(255, 123, 114, 0.16);
   --plugin-status-ok-bg: rgba(55, 200, 113, 0.16);
   --plugin-status-warn-bg: rgba(240, 180, 90, 0.18);
-  --plugin-status-inactive-bg: #36363b;
+  --plugin-status-inactive-bg: var(--mael-dark-raised, #2D2426);
   --plugin-status-inactive-text: #c7ccd2;
-  --plugin-source-mine-bg: rgba(0, 150, 136, 0.18);
-  --plugin-source-mine-text: #8de5d6;
-  --plugin-source-neutral-bg: #36363b;
+  --plugin-source-mine-bg: color-mix(in srgb, var(--mael-accent, #B8505A) 18%, transparent);
+  --plugin-source-mine-text: color-mix(in srgb, var(--mael-accent, #B8505A) 45%, white);
+  --plugin-source-neutral-bg: var(--mael-dark-raised, #2D2426);
   --plugin-source-neutral-text: #c7ccd2;
   --plugin-source-subscribed-bg: rgba(88, 166, 255, 0.18);
   --plugin-source-subscribed-text: #8fc0f0;
-  --footer-bg: #20262d;
-  --btn-bg: #2a313a;
-  --btn-border: #4b5664;
-  --btn-hover: #333c47;
-  --ctx-bg: #2a313a;
-  --ctx-border: #4b5664;
-  --ctx-hover: #3a4451;
+  --footer-bg: var(--mael-dark-sunken, #1B1517);
+  --btn-bg: var(--mael-dark-raised, #2D2426);
+  --btn-border: var(--mael-dark-line, #554246);
+  --btn-hover: color-mix(in srgb, var(--mael-dark-raised, #2D2426) 63%, var(--mael-dark-line, #554246));
+  --ctx-bg: var(--mael-dark-raised, #2D2426);
+  --ctx-border: var(--mael-dark-line, #554246);
+  --ctx-hover: color-mix(in srgb, var(--mael-dark-raised, #2D2426) 63%, var(--mael-dark-line, #554246));
 
   /* Speed dial icon tile treatment */
-  --speed-tile-bg: #34343b;
-  --speed-tile-border: #50505a;
+  --speed-tile-bg: var(--mael-dark-raised, #2D2426);
+  --speed-tile-border: var(--mael-dark-line, #554246);
   --checker-light: #68686f;
   --checker-dark: #414148;
 }

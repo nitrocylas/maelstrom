@@ -3620,6 +3620,46 @@ Polylines FillCubic::fill_surface(const Surface *surface, const FillParams &para
     return polylines_out; 
 }
 
+double FillMaelstrom::lean_offset(double height, double period, double line_width)
+{
+    double away = std::fmod(height, period);
+    if (away < 0.)
+        away += period;
+    away = std::min(away, period - away); // one line leans left and one right, so the way back looks the same
+    return std::max(std::min(away, (period - line_width) / 2.), line_width);
+}
+
+Polylines FillMaelstrom::fill_surface(const Surface *surface, const FillParams &params)
+{
+    // Where each direction starts, in periods. If all three met at the same height, that layer would have holes twice
+    // as wide for the top skin to bridge. Found by trying a few hundred (infill-lab/stagger.py).
+    static constexpr std::array<double, 3> UPRIGHT_START{ 0.48, 0., 0. };
+    static constexpr std::array<double, 3> LEAN_START{ 0., 0.64, 0.38 };
+    static constexpr size_t SETS = 9;
+
+    const double line_width = this->spacing * params.multiline;
+    const double period     = line_width * SETS / params.density;
+
+    std::array<float, 3> upright, lean;
+    for (size_t i = 0; i < 3; ++i) {
+        // The 60 degree lines count the other way round, same as in cubic.
+        upright[i] = float((i == 1 ? -1. : 1.) * UPRIGHT_START[i] * period);
+        // A 45 degree lean moves a line sideways by as much as the layer is higher up.
+        lean[i] = float(lean_offset(z + LEAN_START[i] * period, period, line_width));
+    }
+
+    const float second = float(M_PI / 3.), third = float(2. * M_PI / 3.);
+    Polylines   polylines_out;
+    if (!this->fill_surface_by_multilines(
+            surface, params,
+            { { 0.f, upright[0] },    { 0.f, upright[0] + lean[0] },    { 0.f, upright[0] - lean[0] },
+              { second, upright[1] }, { second, upright[1] + lean[1] }, { second, upright[1] - lean[1] },
+              { third, upright[2] },  { third, upright[2] + lean[2] },  { third, upright[2] - lean[2] } },
+            polylines_out))
+        BOOST_LOG_TRIVIAL(error) << "FillMaelstrom::fill_surface() failed to fill a region.";
+    return polylines_out;
+}
+
 Polylines FillQuarterCubic::fill_surface(const Surface* surface, const FillParams& params)
 {
     using namespace boost::math::float_constants;

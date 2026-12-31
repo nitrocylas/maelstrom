@@ -19,6 +19,7 @@ add_executable(${_TEST_NAME}_tests
     test_filament_color_picker.cpp
     test_ams_materials_setting.cpp
     test_gcode_preview_colors.cpp
+    test_gcode_preview_memory.cpp
     test_device_progress.cpp
     test_device_manager_integration.cpp
     test_web_media_controller.cpp
@@ -26,6 +27,8 @@ add_executable(${_TEST_NAME}_tests
     test_scene_raycaster.cpp
     test_scene_benchmark.cpp
     test_lazy.cpp
+    test_mcp.cpp
+    test_phone.cpp
     test_prebuild_queue.cpp
     test_staged_build.cpp
     test_network_versions.cpp
@@ -65,6 +68,45 @@ add_executable(${_TEST_NAME}_tests
     test_user_manager.cpp
     test_sequential_clearance.cpp
     test_object_list.cpp
+    test_fleet_alerts.cpp
+    test_fleet_bambu.cpp
+    test_fleet_nozzle_sides.cpp
+    test_fleet_rtsp.cpp
+    test_fleet_colors.cpp
+    test_fleet_core.cpp
+    test_fleet_creality.cpp
+    test_fleet_flashforge.cpp
+    test_fleet_layers.cpp
+    test_fleet_moonraker.cpp
+    test_fleet_mqtt.cpp
+    test_fleet_pairing.cpp
+    test_plate_fingerprint.cpp
+    test_fleet_plate_check.cpp
+    test_fleet_print_watch.cpp
+    test_fleet_presets.cpp
+    test_fleet_printer_errors.cpp
+    test_print_history.cpp
+    test_plate_usage.cpp
+    test_fleet_queue.cpp
+    test_fleet_service.cpp
+    test_fleet_slicer.cpp
+    test_fleet_slice_notes.cpp
+    test_fleet_speed_hold.cpp
+    test_fleet_spool_edit.cpp
+    test_fleet_spools.cpp
+    test_fleet_tower_check.cpp
+    test_fleet_slot_colors.cpp
+    test_fleet_print_album.cpp
+    test_fleet_spaghetti.cpp
+    test_fleet_spaghetti_watch.cpp
+    test_model_favourites.cpp
+    test_plate_model.cpp
+    test_plate_picture.cpp
+    test_project_scene.cpp
+    test_project_filaments.cpp
+    test_project_tabs.cpp
+    test_theme.cpp
+    test_branding.cpp
     ../fff_print/test_helpers.cpp
     )
 

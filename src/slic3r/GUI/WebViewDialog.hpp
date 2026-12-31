@@ -32,6 +32,7 @@
 #include <wx/tbarbase.h>
 #include "wx/textctrl.h"
 #include <wx/timer.h>
+#include "HomeFeed.hpp"
 #include "Lazy.hpp"
 
 
@@ -97,12 +98,14 @@ public:
     void OnEnableContextMenu(wxCommandEvent& evt);
     void OnEnableDevTools(wxCommandEvent& evt);
     void OnClose(wxCloseEvent& evt);
+    void OnIconize(wxIconizeEvent& evt);
 
     wxTimer * m_LoginUpdateTimer{nullptr};
     void OnFreshLoginStatus(wxTimerEvent &event);
 
 public:
-    void SendRecentList(int images);
+    HomeFeed& feed() { return m_feed; }
+    void SendRecentList();
     void SetLoginPanelVisibility(bool bshow);
     void SendDesignStaffpick(bool on);
     void OpenModelDetail(std::string id, NetworkAgent *agent);
@@ -137,6 +140,7 @@ public:
     bool Show(bool show = true) override;
 private:
     void create_browser();
+    void update_feed(bool shown);
     void create_cloud_browser();
     void reset_browser();
     // Consumes the cloud pane's webview events so they stay off the homepage handlers.
@@ -158,7 +162,9 @@ private:
     // Re-applies the content sizer's proportions and min sizes for the cloud state.
     void apply_cloud_layout(bool cloud_on);
 
-    wxWebView* m_browser;
+    wxWebView* m_browser{nullptr};
+    HomeFeed   m_feed;
+    bool       m_iconized{false};
     wxWebView* m_cloud_browser{nullptr};
     wxBoxSizer* m_content_sizer{nullptr};
     wxString m_home_url;

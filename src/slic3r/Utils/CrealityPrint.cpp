@@ -511,7 +511,7 @@ std::string CrealityPrint::model_display_name(const std::string& model)
 bool CrealityPrint::supports_multi_color_print() const
 {
     query_model();
-    return model_supports_multi_color(m_model);
+    return has_listed_cfs || model_supports_multi_color(m_model);
 }
 
 std::string CrealityPrint::model_name() const
@@ -669,7 +669,11 @@ std::vector<std::string> CrealityPrint::start_print_commands(bool               
     return commands;
 }
 
-bool CrealityPrint::start_print(wxString &msg, const std::string &remote_path, const std::map<std::string, std::string>& extended_info) const
+bool CrealityPrint::start_print(wxString&                                 msg,
+                                const std::string&                        remote_path,
+                                const std::map<std::string, std::string>& extended_info,
+                                const std::function<bool()>&              should_stop,
+                                bool*                                     sent) const
 {
     try {
         // Runs before the WebSocket opens and its reply deadline starts, since it can query the
@@ -684,6 +688,8 @@ bool CrealityPrint::start_print(wxString &msg, const std::string &remote_path, c
             gcode_path = data_root + "/printer_data/gcodes/" + remote_path.substr(remote_path.rfind('/') + 1);
             BOOST_LOG_TRIVIAL(info) << "CrealityPrint: Using " << data_root << " for model " << m_model;
         }
+        if (should_stop && should_stop())
+            return false;
 
         net::io_context ioc;
         websocket::stream<beast::tcp_stream> ws{ioc};
@@ -691,6 +697,13 @@ bool CrealityPrint::start_print(wxString &msg, const std::string &remote_path, c
         beast::get_lowest_layer(ws).expires_after(ws_settings.reply);
 
         const std::vector<std::string> commands = start_print_commands(multi_color, gcode_path, extended_info);
+        // Not asked again between the commands, so a mapping never goes out without its start.
+        if (should_stop && should_stop()) {
+            ws_close(ioc, ws, ws_settings.close);
+            return false;
+        }
+        if (sent)
+            *sent = true;
         for (const std::string& cmd : commands)
             ws_send(ioc, ws, cmd);
 

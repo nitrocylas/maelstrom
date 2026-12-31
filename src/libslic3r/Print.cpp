@@ -58,6 +58,7 @@
 #include "IMEXHelpers.hpp"
 #include "IMEXZones.hpp"
 #include "Print.hpp"
+#include "Support/SupportNeighbours.hpp"
 #include "BoundingBox.hpp"
 #include "Brim.hpp"
 #include "ClipperUtils.hpp"
@@ -277,13 +278,12 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & /* n
         "gcode_remap_z",
         // Machine-frame transform (derived from belt tilt; only affects G-code output).
         "belt_frame_tilt_decouple", "belt_frame_tilt_angle",
-        // Only inflates the GUI bed volume, like printable_area.
+        // Only inflates the GUI bed volume.
         "belt_printer_infinite_y",
         //BBS
         "additional_cooling_fan_speed",
         "reduce_crossing_wall",
         "max_travel_detour_distance",
-        "printable_area",
         "thumbnail_size",
         "before_layer_change_gcode",
         "enable_pressure_advance",
@@ -433,6 +433,7 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & /* n
 
     static std::unordered_set<std::string> steps_ignore;
     static const std::unordered_set<std::string> steps_exclusion_geometry = {
+        "printable_area",
         "bed_exclude_area",
         "bed_exclude_volumes",
         "bed_exclude_volume_mode",
@@ -644,6 +645,26 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & /* n
             //FIXME invalidate all steps of all objects as well?
             invalidated |= this->invalidate_all_steps();
             // Continue with the other opt_keys to possibly invalidate any object specific steps.
+        }
+    }
+
+    // Maelstrom: an infill purge cuts the infill in place, and a print that no longer purges into it (a tower turned
+    // on, one filament left) would print the pieces. Infill made again comes whole.
+    if (m_infill_cut_for_purge) {
+        static const std::unordered_set<std::string> purge_switches = { "enable_prime_tower", "enable_belt_purge_tower", "print_sequence",
+                                                                        "spiral_mode", "belt_printer", "filament_diameter", "flush_into_infill" };
+        if (std::any_of(opt_keys.begin(), opt_keys.end(), [](const t_config_option_key &key) { return purge_switches.count(key) > 0; })) {
+            osteps.emplace_back(posInfill);
+            m_infill_cut_for_purge = false;
+        }
+    }
+    // The same goes for the support body, whose pieces also depend on the size of a prime.
+    if (m_support_cut_for_purge) {
+        static const std::unordered_set<std::string> purge_switches = { "enable_prime_tower", "enable_belt_purge_tower", "print_sequence",
+                                                                        "spiral_mode", "belt_printer", "filament_diameter", "prime_volume" };
+        if (std::any_of(opt_keys.begin(), opt_keys.end(), [](const t_config_option_key &key) { return purge_switches.count(key) > 0; })) {
+            osteps.emplace_back(posSupportMaterial);
+            m_support_cut_for_purge = false;
         }
     }
 
@@ -2577,6 +2598,14 @@ StringObjectException Print::validate(std::vector<StringObjectException> *warnin
 
             if (m_config.ooze_prevention && m_config.single_extruder_multi_material)
                 return {L("Ooze prevention is only supported with the wipe tower when 'single_extruder_multi_material' is off.")};
+
+            // Every nozzle travels over the tower. The one with the smaller hop is the one that hits it.
+            if (! m_config.single_extruder_multi_material && m_config.nozzle_diameter.size() > 1) {
+                const double first_hop = m_config.z_hop.get_at(extruders.front());
+                if (std::any_of(extruders.begin(), extruders.end(),
+                                [&](unsigned int extruder) { return std::abs(m_config.z_hop.get_at(extruder) - first_hop) > EPSILON; }))
+                    warn(L("The nozzles of this print don't all lift by the same Z hop. The one that lifts less can catch the prime tower. Use the same Z hop for every nozzle."), "z_hop");
+            }
         }
 
 #if 0
@@ -3438,10 +3467,10 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
         for (int index = 0; index < object_count; index++)
         {
             PrintObject *obj =  m_objects[index];
-            if (!belt_no_share) {
+            if (!belt_no_share && !obj->trees_may_reach_bed_edge()) {
                 for (PrintObject *slicing_obj : need_slicing_objects)
                 {
-                    if (is_print_object_the_same(obj, slicing_obj)) {
+                    if (!slicing_obj->trees_may_reach_bed_edge() && is_print_object_the_same(obj, slicing_obj)) {
                         obj->set_shared_object(slicing_obj);
                         break;
                     }
@@ -3593,7 +3622,7 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
                 for (int i = range.begin(); i < range.end(); i++) {
                     PrintObject* obj = m_objects[i];
                     if (need_slicing_objects.count(obj) != 0) {
-                        // The belt brim follows sequentially below.
+                        // The belt brim follows sequentially below, and so does the end of the step.
                         obj->generate_support_material(false);
                     }
                     else {
@@ -3603,6 +3632,26 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
                 }
             }
         );
+        // The supports above were made as if every part was alone on the bed. The belt folds the place of a part
+        // into its layers, so there the same XY is not the same place.
+        if (m_config.belt_printer.value) {
+            for (PrintObject *obj : need_slicing_objects)
+                obj->finish_support_material();
+        } else {
+            // These steps read the supports, and were done with the old ones when only one part was moved.
+            auto supports_change = [this]() {
+                for (PrintStep step : { psWipeTower, psSkirtBrim, psGCodeExport })
+                    this->invalidate_step_from_worker(step);
+            };
+            SupportNeighbours neighbours(m_objects, supports_change);
+            const std::set<const PrintObject*> remade = neighbours.keep_apart();
+            for (PrintObject *obj : need_slicing_objects)
+                obj->finish_support_material();
+            neighbours.remember();
+            for (size_t i = 0; i < m_objects.size(); ++ i)
+                if (remade.count(m_objects[i]) != 0)
+                    sup_was_done[i] = 0;
+        }
         // The belt brim keeps clear of every object's layers and support layers,
         // so it runs once no support step is rebuilding them any more.
         for (PrintObject *obj : m_objects)
@@ -3686,8 +3735,16 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
         // Orca: _make_wipe_tower() sets it up only for a tower it generates, so none is left from an earlier
         // slicing of the plate, nor uninitialized when the plate turns out to change no filament.
         m_fake_wipe_tower = FakeWipeTower();
+        // Infill cut for an earlier plan stays cut, but only a plan made now may restrict the purge to it.
+        this->_forget_purge_areas();
+        // Parts printed one after the other are counted with their tool orders, in the skirt and brim step.
+        if (this->config().print_sequence != PrintSequence::ByObject)
+            m_purge_block_plan = PurgeBlockPlan();
         if (this->has_belt_purge_tower() && this->config().print_sequence != PrintSequence::ByObject) {
             this->_plan_belt_purge();
+        }
+        else if (this->has_infill_purge()) {
+            this->_plan_infill_purge();
         }
         else if (this->has_wipe_tower()) {
             this->_make_wipe_tower();
@@ -3698,7 +3755,7 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
             m_tool_ordering.sort_and_build_data(*this, -1, false);
             if (m_tool_ordering.empty() || m_tool_ordering.last_extruder() == unsigned(-1))
                 throw Slic3r::SlicingError(L("The print is empty. The model is not printable with current print settings."));
-
+            this->_count_unprimed_swaps();
         }
         this->set_done(psWipeTower);
         if (m_pipeline_plugin_active) run_pipeline_hook(SlicingPipelineStepPlugin::psWipeTower, nullptr);
@@ -3866,6 +3923,7 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
             }
             sort_remove_duplicates(used_mixed_filaments);
             this->set_slice_used_mixed_filaments(used_mixed_filaments);
+            this->_count_unprimed_swaps_by_object(print_object_instances_ordering);
             if (dynamic_reorder && m_objects.size() > 1) {
                 // Stitch the per-object plans into one print-wide selector result. A single-object
                 // sequential print publishes (and writes back) from its own ordering instead: the
@@ -5883,6 +5941,7 @@ void Print::reload_gcode_moves(GCodeProcessorResult* result) const
     GCodeProcessorResult& reloaded = processor.result();
     std::lock_guard<std::mutex> lock(result->result_mutex);
     result->moves      = std::move(reloaded.moves);
+    result->packed_moves.clear();
     result->lines_ends = std::move(reloaded.lines_ends);
 }
 

@@ -11,6 +11,7 @@
 #include "../FilamentMixer.hpp"
 #include "../Point.hpp"
 #include "../PrintConfig.hpp"
+#include "../Tesselate.hpp"
 #include "../libslic3r.h"
 
 #include <algorithm>
@@ -280,6 +281,16 @@ std::optional<Point> nearest_clear_wipe_tower_anchor(const BoundingBox &anchor_b
         }
     }
     return nearest;
+}
+
+Polygons convex_pieces(const ExPolygons &shapes)
+{
+    const std::vector<Vec2d> corners = triangulate_expolygons_2d(shapes);
+    Polygons                 pieces;
+    pieces.reserve(corners.size() / 3);
+    for (size_t i = 0; i + 2 < corners.size(); i += 3)
+        pieces.push_back(Polygon({ scaled(corners[i]), scaled(corners[i + 1]), scaled(corners[i + 2]) }));
+    return pieces;
 }
 
 } // namespace Slic3r

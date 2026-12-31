@@ -1,0 +1,22 @@
+{
+	"type": "process",
+	"name": "Clean Multicolour 0.24mm @Maelstrom K2",
+	"inherits": "0.24mm Draft @Creality K2 0.4 nozzle",
+	"from": "system",
+	"setting_id": "0nEPyH5IRPalXAsg",
+	"instantiation": "true",
+	"description": "CFS prints with colour running up through the model. The 0.24 layer gives about 17% fewer layers than 0.20, so fewer colour changes. Not for art only in the first few layers; use Flat Panels for that.",
+	"compatible_printers": [
+		"Creality K2 0.4 nozzle"
+	],
+	"prime_volume": "30",
+	"outer_wall_speed": "120",
+	"top_surface_speed": "120",
+	"inner_wall_speed": "140",
+	"sparse_infill_speed": "140",
+	"internal_solid_infill_speed": "150",
+	"sparse_infill_pattern": "crosshatch",
+	"reduce_crossing_wall": "1",
+	"max_travel_detour_distance": "50",
+	"enable_arc_fitting": "disabled"
+}

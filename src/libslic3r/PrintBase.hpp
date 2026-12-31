@@ -71,7 +71,9 @@ public:
         SlicingEmptyGcodeLayers,
         SlicingGcodeOverlap,
         SlicingExclusionVolumeToolpath,
-        SlicingPreciseSeamWarning
+        SlicingPreciseSeamWarning,
+        // Maelstrom: no-tower swaps that found no infill to prime in; the notification offers a purge block
+        SlicingPurgeHasNoRoom
     };
 
     typedef size_t TimeStamp;
@@ -669,6 +671,9 @@ protected:
         { return m_state.invalidate_all(PrintObjectBase::cancel_callback(m_print)); }
     bool            invalidate_all_steps_without_cancel()
         { return m_state.invalidate_all([](){}); }
+    // Same as invalidate_step_from_worker() of the print: for the background thread, about steps it finished itself.
+    bool            invalidate_steps_from_worker(std::initializer_list<PrintObjectStepEnum> il)
+        { std::scoped_lock<std::mutex> lock(PrintObjectBase::state_mutex(m_print)); return m_state.invalidate_multiple(il.begin(), il.end(), [](){}); }
 
     bool            is_step_started_unguarded(PrintObjectStepEnum step) const { return m_state.is_started_unguarded(step); }
     bool            is_step_done_unguarded(PrintObjectStepEnum step) const { return m_state.is_done_unguarded(step); }

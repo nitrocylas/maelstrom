@@ -1,7 +1,7 @@
 {
 	"name": "Bambulab",
 	"url": "http://www.bambulab.com/Parameters/vendor/BBL.json",
-	"version": "02.08.00.16",
+	"version": "02.08.00.17",
 	"force_update": "0",
 	"description": "the initial version of BBL configurations",
 	"machine_model_list": [
@@ -9970,6 +9970,22 @@
 		{
 			"name": "0.56mm Standard @BBL X1C 0.8 nozzle",
 			"sub_path": "process/0.56mm Standard @BBL X1C 0.8 nozzle.json"
+		},
+		{
+			"name": "Clean Multicolour 0.20mm @Maelstrom P1S",
+			"sub_path": "process/Clean Multicolour 0.20mm @Maelstrom P1S.json"
+		},
+		{
+			"name": "Everyday 0.20mm @Maelstrom P1S",
+			"sub_path": "process/Everyday 0.20mm @Maelstrom P1S.json"
+		},
+		{
+			"name": "Strong Parts 0.20mm @Maelstrom P1S",
+			"sub_path": "process/Strong Parts 0.20mm @Maelstrom P1S.json"
+		},
+		{
+			"name": "Fast Draft 0.28mm @Maelstrom P1S",
+			"sub_path": "process/Fast Draft 0.28mm @Maelstrom P1S.json"
 		}
 	]
 }

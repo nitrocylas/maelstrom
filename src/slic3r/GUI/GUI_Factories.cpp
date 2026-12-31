@@ -94,7 +94,8 @@ static SettingsFactory::Bundle FREQ_SETTINGS_BUNDLE_FFF =
                                     "support_remove_small_overhang",
                                     "support_base_pattern_spacing", "support_expansion"}},
     //BBS
-    { L("Flush options")         , { "flush_into_infill", "flush_into_objects", "flush_into_support"} }
+    // The Flush Options menu reads the first three by index, so new ones go after them.
+    { L("Flush options")         , { "flush_into_infill", "flush_into_objects", "flush_into_support", "flush_into_infill_depth"} }
 };
 
 // pt_SLA
@@ -198,7 +199,10 @@ std::map<std::string, std::vector<SimpleSettingData>> SettingsFactory::PART_CATE
        {"overhang_4_4_speed", "", 10},
        {"bridge_speed", "", 11},
        {"gap_infill_speed", "", 12},
-       {"internal_bridge_speed", "", 13}}}};
+       {"internal_bridge_speed", "", 13}}},
+     // Maelstrom: what a purge-zone modifier is for
+     {L("Flush options"),
+      {{"purge_zone", "", 1}}}};
 
 std::vector<std::string> SettingsFactory::get_options(const bool is_part)
 {

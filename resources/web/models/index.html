@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Titles and pictures come from other people's sites. Nothing here may load or run anything but them.
+     Inline styles are allowed for the theme the app injects, data: pictures for the mock mode. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src data: https://*.bblmw.com https://*.bblmw.cn https://*.makerworld.com https://*.creality.com https://*.crealitycloud.com https://*.crealitycloud.cn https://*.printables.com https://*.thingiverse.com; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Favourites</title>
+<link rel="stylesheet" href="models.css">
+</head>
+<body>
+<header class="bar" id="bar" hidden>
+  <h1>Favourites</h1>
+  <div class="filters" id="filters" role="group" aria-label="Show models from"></div>
+  <input type="search" id="search" class="field" placeholder="Search favourites" aria-label="Search favourites" autocomplete="off" spellcheck="false" maxlength="100">
+  <select id="sort" class="field" aria-label="Sort by">
+    <option value="added">Newest first</option>
+    <option value="title">Title A to Z</option>
+  </select>
+</header>
+
+<p class="problem" id="problem" role="alert" hidden></p>
+
+<main>
+  <ul class="grid" id="grid"></ul>
+  <div id="more"></div>
+
+  <section class="blank" id="empty" hidden>
+    <h2>Keep the models you like in one place</h2>
+    <p>Open a site and sign in as usual. On a model, click <b>Save to Maelstrom</b>. On your own likes or collections page, click <b>Import from this site</b> to bring them all over.</p>
+    <div class="blank-sites" id="open-sites"></div>
+  </section>
+
+  <section class="blank" id="nothing" hidden>
+    <h2>No favourites match</h2>
+    <button type="button" class="btn" id="clear">Show all favourites</button>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" hidden>
+  <span id="toast-text"></span>
+  <button type="button" class="btn" id="undo">Undo</button>
+</div>
+
+<template id="card">
+  <li class="card">
+    <button type="button" class="card-open">
+      <span class="card-picture"><img alt="" decoding="async"></span>
+      <span class="card-title"></span>
+      <span class="card-about"></span>
+    </button>
+    <button type="button" class="card-remove" title="Remove from favourites">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+    </button>
+  </li>
+</template>
+
+<script src="models.js"></script>
+</body>
+</html>

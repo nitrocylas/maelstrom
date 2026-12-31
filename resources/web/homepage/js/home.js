@@ -474,6 +474,12 @@ function OnClickOpenProject()
 	SendWXMessage( JSON.stringify(tSend) );		
 }
 
+// The Fleet and Models tabs live in the app, not in this page
+function OnClickOpenTab(tab)
+{
+	SendWXMessage(JSON.stringify({ sequence_id: Math.round(new Date() / 1000), command: "homepage_open_tab", tab: tab }));
+}
+
 function OnOpenRecentFile( strPath )
 {
 	var tSend={};

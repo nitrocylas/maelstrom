@@ -1379,7 +1379,22 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
     // Orca: used_filaments and objects() still describe the previous model. The check after the
     // region update normalizes this copy again by the current ones.
     DynamicPrintConfig unnormalized_config = new_full_config;
-    t_config_option_keys changed_keys = new_full_config.normalize_fdm_2(num_object_instances(), used_filaments.size());
+    // Maelstrom: normalize_fdm_2() only knows the plate's settings. One model can take the purges into its support with
+    // the plate's own setting off, and then the support layers have to line up with the part's just the same.
+    const auto normalize = [this](DynamicPrintConfig &config, size_t filaments) {
+        t_config_option_keys keys = config.normalize_fdm_2(num_object_instances(), int(filaments));
+        const bool primes_in_support = filaments > 1 && std::any_of(m_objects.begin(), m_objects.end(), [](const PrintObject *object) {
+            return object->config().enable_support.value && object->config().flush_into_support.value && object->config().support_filament.value == 0;
+        });
+        const auto *sequence    = config.option<ConfigOptionEnum<PrintSequence>>("print_sequence");
+        auto       *independent = config.option<ConfigOptionBool>("independent_support_layer_height");
+        if (primes_in_support && independent != nullptr && independent->value && (sequence == nullptr || sequence->value != PrintSequence::ByObject)) {
+            independent->value = false;
+            keys.push_back("independent_support_layer_height");
+        }
+        return keys;
+    };
+    t_config_option_keys changed_keys = normalize(new_full_config, used_filaments.size());
     if (changed_keys.size() > 0) {
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", got changed_keys, size=%1%")%changed_keys.size();
         for (int i = 0; i < changed_keys.size(); i++)
@@ -2246,7 +2261,7 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
 
     //BBS: check the config again
     int new_used_filaments = this->extruders(true).size();
-    t_config_option_keys new_changed_keys = unnormalized_config.normalize_fdm_2(num_object_instances(), new_used_filaments);
+    t_config_option_keys new_changed_keys = normalize(unnormalized_config, new_used_filaments);
     // Compare both passes with what was applied above, so a key disabled there can be enabled again.
     append(new_changed_keys, changed_keys);
     new_changed_keys.erase(std::remove_if(new_changed_keys.begin(), new_changed_keys.end(), [&](const std::string &key) {
@@ -2267,7 +2282,8 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
 
         // The tower also turns independent_support_layer_height off, which moves objects above a raft.
         // Re-slice them, as done above when enable_prime_tower is in print_diff.
-        if (std::find(new_changed_keys.begin(), new_changed_keys.end(), "enable_prime_tower") != new_changed_keys.end())
+        if (std::any_of(new_changed_keys.begin(), new_changed_keys.end(), [](const std::string &key) {
+                return key == "enable_prime_tower" || key == "independent_support_layer_height"; }))
             for (PrintObject *object : m_objects)
                 update_apply_status(object->invalidate_step(posSlice));
 

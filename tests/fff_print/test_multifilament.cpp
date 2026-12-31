@@ -2364,6 +2364,51 @@ TEST_CASE("Nozzle change ramming is symmetric for identical filaments", "[MultiF
     CHECK_THAT(medians[0], Catch::Matchers::WithinRel(medians[1], 0.01));
 }
 
+// Length of the first printed line of every purge on the tower.
+static std::vector<double> first_purge_lines(const std::string &gcode)
+{
+    std::vector<double> lengths;
+    bool                waiting = false;
+    GCodeReader         reader;
+    reader.parse_buffer(gcode, [&](GCodeReader &self, const GCodeReader::GCodeLine &line) {
+        if (line.raw().find("CP_TOOLCHANGE_WIPE") != std::string::npos)
+            waiting = true;
+        const double length = line.dist_XY(self);
+        if (waiting && line.cmd_is("G1") && length > 0.) {
+            lengths.push_back(line.extruding(self) ? length : 0.);
+            waiting = false;
+        }
+    });
+    return lengths;
+}
+
+// A printer like the Creator 5 Pro has no change G-code to take the head to the start of the purge. The first line
+// then began wherever the head was: on the part, or at the line's own end, where all of it came out on one spot.
+TEST_CASE("The first purge line starts where it should without change G-code", "[MultiFilament]")
+{
+    TriangleMesh tall = make_cube(20., 20., 6.);
+    tall.translate(80, 80, 0);
+    TriangleMesh low = make_cube(20., 20., 2.);
+    low.translate(110, 80, 0);
+    std::vector<TriangleMesh> meshes;
+    meshes.push_back(std::move(tall));
+    meshes.push_back(std::move(low));
+    const std::vector<std::vector<ConfigBase::SetDeserializeItem>> overrides = { { { "extruder", 1 } }, { { "extruder", 2 } } };
+    DynamicPrintConfig config = short_change_length_config();
+    config.set_deserialize_strict({ { "change_filament_gcode", "" }, { "wipe_tower_x", "20" }, { "wipe_tower_y", "150" },
+                                    // With skip points every purge starts with a 3 mm dab on purpose.
+                                    { "prime_tower_skip_points", false } });
+    Print print;
+    Model model;
+    init_print(std::move(meshes), print, model, config, &overrides, /*arrange=*/false);
+    const std::vector<double> lines = first_purge_lines(Slic3r::Test::gcode(print));
+    REQUIRE(lines.size() > 5);
+    // The tower is a good 50 mm away from both cubes.
+    const double width = print.config().prime_tower_width.value;
+    CHECK(*std::max_element(lines.begin(), lines.end()) <= width);
+    CHECK(*std::min_element(lines.begin(), lines.end()) > width / 2.);
+}
+
 // Two filaments on a two-nozzle Marlin printer that emits its machine limits, with the second
 // filament printing the infill so that its nozzle is used.
 static DynamicPrintConfig two_nozzle_map_config(const std::string &filament_map, const std::string &physical_extruder_map = "0")

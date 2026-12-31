@@ -1,4 +1,5 @@
 #include "BBLTopbar.hpp"
+#include "slic3r/GUI/Theme.hpp"
 #include "wx/artprov.h"
 #include "wx/aui/framemanager.h"
 #include "wx/display.h"
@@ -24,6 +25,7 @@
 #include "wxExtensions.hpp"
 #include "Plater.hpp"
 #include "MainFrame.hpp"
+#include "ProjectTabBar.hpp"
 #ifdef SLIC3R_CAD
 #include "CAD/DesignPanel.hpp"
 #endif
@@ -56,60 +58,6 @@ enum CUSTOM_ID
     ID_AMS_NOTEBOOK,
 };
 
-CenteredTitle::CenteredTitle(wxWindow* parent)
-    : wxControl()
-{
-    SetBackgroundStyle(wxBG_STYLE_PAINT);
-    Create(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
-    Bind(wxEVT_PAINT, [this](wxPaintEvent&) {
-        wxBufferedPaintDC dc(this);
-        dc.SetBackground(wxBrush(wxColour(38, 46, 48)));
-        dc.Clear();
-
-        dc.SetTextForeground(*wxWHITE);
-
-        wxFontMetrics fm = dc.GetFontMetrics();
-        int textHeight = fm.ascent + fm.descent;
-
-        wxRect   rect       = GetClientRect();
-        wxString ellipsized = wxControl::Ellipsize(m_title, dc, wxELLIPSIZE_END, wxMax(0, rect.GetWidth() - FromDIP(8)));
-
-        int y = rect.y + (rect.height - textHeight) / 2 + 1;
-        int x = rect.x + ((ellipsized != m_title)                      // is ellipsized
-            ? FromDIP(4)                                               // align to left when clipped
-            : (rect.width - dc.GetTextExtent(m_title).GetWidth()) / 2); // centered when has available space
-
-        dc.DrawText(ellipsized, x, y);
-    });
-
-    // repaint for Ellipsize
-    Bind(wxEVT_SIZE, [this](wxSizeEvent& e) {
-        Refresh();
-        e.Skip();
-    });
-
-    auto forwardMouseEvent = [this](wxMouseEvent& e) {
-        if (e.LeftDown() && e.GetClickCount() > 1) return; // prevent duplicate event
-        e.SetPosition(GetParent()->ScreenToClient(ClientToScreen(e.GetPosition())));
-        GetParent()->GetEventHandler()->ProcessEvent(e);
-    };
-
-    Bind(wxEVT_LEFT_DOWN,   forwardMouseEvent);
-    Bind(wxEVT_LEFT_DCLICK, forwardMouseEvent);
-}
-
-void CenteredTitle::SetTitle(const wxString& title) {
-    m_title = title;
-    Refresh();
-}
-
-// required for proper height
-wxSize CenteredTitle::DoGetBestSize() const
-{
-    return wxSize(10, FromDIP(30));
-}
-
-
 class BBLTopbarArt : public wxAuiDefaultToolBarArt
 {
 public:
@@ -119,7 +67,7 @@ public:
 
 void BBLTopbarArt::DrawBackground(wxDC& dc, wxWindow* wnd, const wxRect& rect)
 {
-    dc.SetBrush(wxBrush(wxColour(38, 46, 48)));
+    dc.SetBrush(wxBrush(::Slic3r::Theme::dark_colour(0x101B21)));
     wxRect clipRect = rect;
     clipRect.y -= 8;
     clipRect.height += 8;
@@ -335,10 +283,9 @@ void BBLTopbar::Init(wxFrame* parent)
     this->AddSpacer(FromDIP(25));
     //this->AddStretchSpacer(1);
 
-    m_title_ctrl = new CenteredTitle(this);
-    m_title_ctrl->SetFont(Label::Body_12);
-    wxAuiToolBarItem* title_item = this->AddControl(m_title_ctrl, "");
-    title_item->SetProportion(1); 
+    m_project_tabs = new ProjectTabBar(this);
+    wxAuiToolBarItem* tabs_item = this->AddControl(m_project_tabs, "");
+    tabs_item->SetProportion(1);
 
     this->AddSpacer(FromDIP(25));
     //this->AddStretchSpacer(1);
@@ -513,13 +460,6 @@ wxMenu* BBLTopbar::GetCalibMenu()
     return &m_calib_menu;
 }
 
-void BBLTopbar::SetTitle(wxString title)
-{
-    m_titleText = title;
-    if (m_title_ctrl)
-        m_title_ctrl->SetTitle(title);
-}
-
 void BBLTopbar::SetMaximizedSize()
 {
     maximize_btn->SetBitmap(maximize_bitmap);
@@ -566,8 +506,7 @@ void BBLTopbar::Rescale() {
     item->SetBitmap(create_scaled_bitmap("calib_sf", this, TOPBAR_ICON_SIZE));
     item->SetDisabledBitmap(create_scaled_bitmap("calib_sf_inactive", this, TOPBAR_ICON_SIZE));
 
-    if (m_title_ctrl)
-        m_title_ctrl->SetTitle(m_titleText);
+    m_project_tabs->rescale();
 
     /*item = this->FindTool(ID_MODEL_STORE);
     item->SetBitmap(create_scaled_bitmap("topbar_store", this, TOPBAR_ICON_SIZE));
@@ -631,7 +570,7 @@ void BBLTopbar::OnMouseLeftDClock(wxMouseEvent& mouse)
     wxPoint mouse_pos = this->ClientToScreen(mouse.GetPosition());
     wxAuiToolBarItem* item = this->FindToolByPosition(mouse.GetX(), mouse.GetY());
     // check whether mouse is not on any tool item
-    if (item != NULL && item->GetWindow() != m_title_ctrl) {
+    if (item != NULL && item->GetWindow() != m_project_tabs) {
         mouse.Skip();
         return;
     }
@@ -707,7 +646,7 @@ void BBLTopbar::OnMouseLeftDown(wxMouseEvent& event)
     wxAuiToolBarItem* item = this->FindToolByPosition(event.GetX(), event.GetY());
     m_delta = mouse_pos - frame_pos;
 
-    if (item == NULL || item->GetWindow() == m_title_ctrl)
+    if (item == NULL || item->GetWindow() == m_project_tabs)
     {
 #ifdef __WXMSW__
         CaptureMouse();
@@ -807,18 +746,6 @@ wxAuiToolBarItem* BBLTopbar::FindToolByCurrentPosition()
 #ifdef __WXMSW__
 #include <windowsx.h>
 
-WXLRESULT CenteredTitle::MSWWindowProc(WXUINT nMsg, WXWPARAM wParam, WXLPARAM lParam)
-{
-    switch (nMsg) {
-    case WM_NCHITTEST: {
-        // Pass all mouse event to parent
-        return HTTRANSPARENT;
-    }
-    }
-
-    return wxControl::MSWWindowProc(nMsg, wParam, lParam);
-}
-
 WXLRESULT BBLTopbar::MSWWindowProc(WXUINT nMsg, WXWPARAM wParam, WXLPARAM lParam)
 {
     switch (nMsg) {
@@ -826,7 +753,7 @@ WXLRESULT BBLTopbar::MSWWindowProc(WXUINT nMsg, WXWPARAM wParam, WXLPARAM lParam
         m_last_mouse_position = ScreenToClient({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
 
         wxAuiToolBarItem* item = this->FindToolByCurrentPosition();
-        if (item != NULL && item->GetWindow() != m_title_ctrl) {
+        if (item != NULL && item->GetWindow() != m_project_tabs) {
             break;
         }
 

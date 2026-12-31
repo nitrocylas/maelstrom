@@ -8,9 +8,14 @@
 #include <initializer_list>
 #include <limits>
 #include <utility>
-#define SLIC3R_APP_FULL_NAME "Orca Slicer"
-#define GCODEVIEWER_APP_NAME "OrcaSlicer G-code Viewer"
-#define GCODEVIEWER_APP_KEY  "OrcaSlicerGcodeViewer"
+#define SLIC3R_APP_FULL_NAME "Maelstrom"
+#define GCODEVIEWER_APP_NAME "Maelstrom G-code Viewer"
+#define GCODEVIEWER_APP_KEY  "MaelstromGcodeViewer"
+// G-code files name their slicer in the first line, and OrcaSlicer, some printer hosts and our own
+// reader look for this exact word. Files stay signed as OrcaSlicer output whatever the app is called.
+#define GCODE_PRODUCER_NAME  "OrcaSlicer"
+// The .mo files are still built as OrcaSlicer.mo.
+#define TRANSLATION_CATALOG  "OrcaSlicer"
 #define GCODEVIEWER_BUILD_ID std::string("OrcaSlicer G-code Viewer-") + std::string(SLIC3R_VERSION) + std::string("-RC")
 
 // this needs to be included early for MSVC (listing it in Build.PL is not enough)

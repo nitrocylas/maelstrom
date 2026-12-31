@@ -132,6 +132,9 @@
 #endif
 #include "slic3r/Utils/MeshInspect.hpp"
 #include "slic3r/Utils/PaintCLI.hpp"
+#include "slic3r/Fleet/FleetSlicer.hpp"
+#include "slic3r/Fleet/NozzleSides.hpp"
+#include "slic3r/GUI/PlateSceneReader.hpp"
 #include "slic3r/GUI/PartPlate.hpp"
 #include "slic3r/GUI/BitmapCache.hpp"
 #include "slic3r/GUI/OpenGLManager.hpp"
@@ -1358,6 +1361,17 @@ int CLI::run(int argc, char **argv)
         return CLI_ENVIRONMENT_ERROR;
     }
 
+    // Home starts a copy of the app like this to draw a project that isn't open.
+    if (argc == 4 && std::string(argv[1]) == Fleet::DRAW_PROJECT_OPTION) {
+        try {
+            set_temporary_dir(per_user_temp_dir(wxFileName::GetTempDir().utf8_str().data(), per_user_temp_id()));
+            return GUI::draw_project_file(argv[2], argv[3]) ? CLI_SUCCESS : CLI_NO_SUITABLE_OBJECTS;
+        } catch (const std::exception& ex) {
+            boost::nowide::cerr << ex.what() << std::endl;
+            return CLI_DATA_FILE_ERROR;
+        }
+    }
+
     if (!this->setup(argc, argv))
     {
         boost::nowide::cerr << "setup params error" << std::endl;
@@ -1579,6 +1593,7 @@ int CLI::run(int argc, char **argv)
     std::map<size_t, bool> orients_requirement;
     std::vector<Preset*> project_presets;
     std::vector<NozzleVolumeType> current_nozzle_volume_type, new_nozzle_volume_type;
+    std::vector<std::string> current_filament_colors; // the project's own, a loaded filament can bring others
     std::string new_printer_name, current_printer_name, new_process_name, current_process_name, current_printer_system_name, current_process_system_name, new_process_system_name, new_printer_system_name, printer_model_id, current_printer_model, printer_model, new_default_process_name;
     std::vector<std::string> upward_compatible_printers, new_print_compatible_printers, current_print_compatible_printers, current_different_settings;
     std::vector<std::string> current_filaments_name, current_filaments_system_name, current_inherits_group, current_extruder_variants, new_extruder_variants, current_print_extruder_variants, new_printer_extruder_variants;
@@ -1853,6 +1868,7 @@ int CLI::run(int argc, char **argv)
                     current_printer_model = config.option<ConfigOptionString>("printer_model", true)->value;
                     if (const auto *o = config.option<ConfigOptionStrings>("filament_settings_id")) current_filaments_name = o->values;
                     if (const auto *o = config.option<ConfigOptionFloats>("nozzle_diameter"))       current_extruder_count = o->values.size();
+                    if (const auto *o = config.option<ConfigOptionStrings>("filament_colour"))      current_filament_colors = o->values;
                     current_printer_variant_count = config.option<ConfigOptionStrings>("printer_extruder_variant", true)->values.size();
                     current_print_variant_count = config.option<ConfigOptionStrings>("print_extruder_variant", true)->values.size();
                     current_is_multi_extruder = current_extruder_count > 1;
@@ -2331,7 +2347,7 @@ int CLI::run(int argc, char **argv)
             //get printer_model_id
             printer_model = config.option<ConfigOptionString>("printer_model", true)->value;
             if (!printer_model.empty()) {
-                std::string printer_model_path = resources_dir() + "/profiles/BBL/machine_full/"+printer_model+".json";
+                std::string printer_model_path = resources_dir() + "/profiles/BBL/machine/"+printer_model+".json";
                 if (boost::filesystem::exists(printer_model_path))
                 {
                     std::map<std::string, std::string> key_values;
@@ -2588,7 +2604,7 @@ int CLI::run(int argc, char **argv)
                         //get printer_model_id
                         printer_model = config.option<ConfigOptionString>("printer_model", true)->value;
                         if (!printer_model.empty()) {
-                            std::string printer_model_path = resources_dir() + "/profiles/BBL/machine_full/"+printer_model+".json";
+                            std::string printer_model_path = resources_dir() + "/profiles/BBL/machine/"+printer_model+".json";
                             if (boost::filesystem::exists(printer_model_path))
                             {
                                 std::map<std::string, std::string> key_values;
@@ -2671,7 +2687,7 @@ int CLI::run(int argc, char **argv)
                     //get printer_model_id
                     printer_model = config.option<ConfigOptionString>("printer_model", true)->value;
                     if (!printer_model.empty()) {
-                        std::string printer_model_path = resources_dir() + "/profiles/BBL/machine_full/"+printer_model+".json";
+                        std::string printer_model_path = resources_dir() + "/profiles/BBL/machine/"+printer_model+".json";
                         if (boost::filesystem::exists(printer_model_path))
                         {
                             std::map<std::string, std::string> key_values;
@@ -3943,6 +3959,20 @@ int CLI::run(int argc, char **argv)
                 }
             }
 
+            // Fleet always names the colours, also when they are the project's own. The volumes he set by hand have to
+            // stay then: they are what he saw in Prepare.
+            const auto   *old_flush_volumes = m_print_config.option<ConfigOptionFloats>("flush_volumes_matrix");
+            const size_t  flush_volume_count = project_filament_count * project_filament_count * new_extruder_count;
+            bool keep_flush_volumes = !filament_colors_grown && old_flush_volumes && old_flush_volumes->values.size() == flush_volume_count &&
+                                      current_extruder_count == new_extruder_count && new_nozzle_volume_type == current_nozzle_volume_type &&
+                                      current_filament_colors.size() == project_filament_count;
+            for (size_t index = 0; keep_flush_volumes && index < project_filament_count; index++) {
+                unsigned char old_color[4] = {}, new_color[4] = {};
+                Slic3r::GUI::BitmapCache::parse_color4(current_filament_colors[index], old_color);
+                Slic3r::GUI::BitmapCache::parse_color4(project_filament_colors[index], new_color);
+                keep_flush_volumes = std::equal(std::begin(old_color), std::end(old_color), std::begin(new_color));
+            }
+
             //computing
             // Standalone filament presets may omit these: a missing diameter follows the first filament, a missing
             // support flag is off.
@@ -4009,7 +4039,7 @@ int CLI::run(int argc, char **argv)
                 return is_mixed_opt && idx < static_cast<int>(is_mixed_opt->values.size()) && is_mixed_opt->values[idx];
             };
 
-            for (size_t nozzle_id = 0; nozzle_id < new_extruder_count; ++nozzle_id) {
+            for (size_t nozzle_id = 0; !keep_flush_volumes && nozzle_id < new_extruder_count; ++nozzle_id) {
             std::vector<double> flush_vol_mtx = get_flush_volumes_matrix(flush_vol_matrix, nozzle_id, new_extruder_count);
                 for (int from_idx = 0; from_idx < project_filament_count; from_idx++) {
                     const std::string &from_color  = project_filament_colors[from_idx];
@@ -6487,6 +6517,28 @@ int CLI::run(int argc, char **argv)
                 cli_status_callback(slicing_status);
             }
 #endif
+            // Projects arranged for another printer often cover the corner a Bambu needs for its cutter, and were
+            // refused. The plates move the loaded model, so this has to come before the copy below is made.
+            if (!is_belt_printer)
+                for (int index = 0; index < partplate_list.get_plate_count(); index++) {
+                    if (plate_to_slice != 0 && plate_to_slice != index + 1)
+                        continue;
+                    Slic3r::GUI::PartPlate *plate = partplate_list.get_plate(index);
+                    const auto tower_fits = [&]() {
+                        bool is_seq_print = false;
+                        get_print_sequence(plate, m_print_config, is_seq_print);
+                        if (!m_print_config.option<ConfigOptionBool>("enable_prime_tower", true)->value || (is_seq_print && plate->printable_instance_size() > 1))
+                            return true;
+                        Vec3d                            position, size;
+                        Slic3r::GUI::WipeTowerRelocation relocation;
+                        relocation.leave_objects = true;
+                        plate->estimate_wipe_tower_polygon(m_print_config, index, position, size, 0, false, &relocation);
+                        return size.x() < EPSILON || size.y() < EPSILON || !relocation.overlaps_objects;
+                    };
+                    if (plate->leave_excluded_area(m_print_config, tower_fits))
+                        boost::nowide::cerr << Fleet::PARTS_MOVED_MARK << std::endl;
+                }
+
             // Make a copy of the model if the current action is not the last action, as the model may be
             // modified by the centering and such.
             Model model_copy;
@@ -6520,14 +6572,17 @@ int CLI::run(int argc, char **argv)
                         // neither smooth timelapse, wrapping detection nor a raft).
                         Vec3d                            wt_pos, wt_size;
                         Slic3r::GUI::WipeTowerRelocation relocation;
+                        relocation.leave_objects = true;
                         plate->estimate_wipe_tower_polygon(m_print_config, index, wt_pos, wt_size, 0, false, &relocation);
                         if (wt_size(0) < EPSILON || wt_size(1) < EPSILON)
                             continue;
                         if (relocation.moved)
-                            BOOST_LOG_TRIVIAL(warning) << boost::format("plate %1%: the wipe tower no longer fits at its saved position {%2%, %3%} and was moved %4%")
+                            BOOST_LOG_TRIVIAL(warning) << boost::format("plate %1%: the wipe tower can't stay at its saved position {%2%, %3%} and was moved %4%")
                                 % (index + 1) % m_print_config.option<ConfigOptionFloats>("wipe_tower_x", true)->get_at(index)
                                 % m_print_config.option<ConfigOptionFloats>("wipe_tower_y", true)->get_at(index)
                                 % (relocation.overlaps_objects ? "onto an object, as no free space is left" : "to free space");
+                        if (relocation.moved && !relocation.overlaps_objects)
+                            boost::nowide::cerr << Fleet::TOWER_MOVED_MARK << std::endl;
                         ConfigOptionFloat wt_x_opt((float) wt_pos(0));
                         ConfigOptionFloat wt_y_opt((float) wt_pos(1));
                         m_print_config.option<ConfigOptionFloats>("wipe_tower_x", true)->set_at(&wt_x_opt, index, 0);
@@ -6603,6 +6658,14 @@ int CLI::run(int argc, char **argv)
                             int printable_instances = 0;
                             int skipped_count = 0;
                             std::vector<std::set<int>> unprintable_filament_ids(new_extruder_count, std::set<int>());
+                            // Only for telling him which part it was, the check itself goes by the filaments above.
+                            struct PartOutOfReach
+                            {
+                                std::string                name;
+                                BoundingBoxf3              box;
+                                std::vector<std::set<int>> filaments; // per nozzle
+                            };
+                            std::vector<PartOutOfReach> parts_out_of_reach;
                             for (ModelObject* model_object : model.objects)
                                 for (ModelInstance *i : model_object->instances)
                                 {
@@ -6654,6 +6717,8 @@ int CLI::run(int argc, char **argv)
                                             std::vector<int> filaments = vol->get_extruders();
                                             object_filaments.insert(filaments.begin(), filaments.end());
                                         }
+                                        PartOutOfReach part{model_object->name, {}, std::vector<std::set<int>>(new_extruder_count)};
+                                        bool           is_out_of_reach = false;
                                         for (const ModelVolume* vol : model_object->volumes)
                                         {
                                             if (vol->is_model_part()) {
@@ -6669,6 +6734,7 @@ int CLI::run(int argc, char **argv)
 
                                                 if (new_extruder_count > 1) {
                                                     BoundingBoxf3 bbox = vol->get_convex_hull().transformed_bounding_box(inst_matrix * vol->get_matrix());
+                                                    part.box.merge(bbox);
                                                     std::vector<bool> inside_extruders;
                                                     BuildVolume::ObjectState state = build_volume.check_volume_bbox_state_with_extruder_areas(bbox, inside_extruders);
                                                     if (state == BuildVolume::ObjectState::Limited) {
@@ -6679,6 +6745,8 @@ int CLI::run(int argc, char **argv)
                                                                     // A mixed filament prints with its component filaments.
                                                                     const std::vector<int> filaments = expand_mixed_filament_ids(vol->get_extruders(), m_print_config);
                                                                     unprintable_filament_ids[j].insert(filaments.begin(), filaments.end());
+                                                                    part.filaments[j].insert(filaments.begin(), filaments.end());
+                                                                    is_out_of_reach = true;
                                                                 }
                                                             }
                                                         }
@@ -6687,6 +6755,8 @@ int CLI::run(int argc, char **argv)
                                                 }
                                             }
                                         }
+                                        if (is_out_of_reach)
+                                            parts_out_of_reach.push_back(std::move(part));
                                     }
 
                                     if (i->print_volume_state == ModelInstancePVS_Inside)
@@ -6915,6 +6985,16 @@ int CLI::run(int argc, char **argv)
                                         if (unprintable_filament_ids[filament_extruder - 1].find(index + 1) != unprintable_filament_ids[filament_extruder - 1].end())
                                         {
                                             BOOST_LOG_TRIVIAL(error) << boost::format("plate %1% : some filaments can not be mapped under manual mode for multi extruder printer ") % (index + 1);
+                                            const int nozzle = filament_extruder - 1;
+                                            const auto part = std::find_if(parts_out_of_reach.begin(), parts_out_of_reach.end(), [&](const PartOutOfReach& candidate) {
+                                                return candidate.filaments[nozzle].count(index + 1) > 0;
+                                            });
+                                            // Left and right only mean something with two of them.
+                                            if (part != parts_out_of_reach.end() && new_extruder_count == 2)
+                                                boost::nowide::cerr << Fleet::OUT_OF_REACH_MARK << ' '
+                                                                    << Fleet::out_of_reach(part->name, part->box, build_volume.get_extruder_area_volume(nozzle).bboxf,
+                                                                                           Fleet::head_from_slicer(filament_extruder))
+                                                                    << std::endl;
                                             record_exit_reson(outfile_dir, CLI_FILAMENT_CAN_NOT_MAP, index + 1, cli_errors[CLI_FILAMENT_CAN_NOT_MAP], sliced_info);
                                             flush_and_exit(CLI_FILAMENT_CAN_NOT_MAP);
                                         }
@@ -7163,12 +7243,12 @@ int CLI::run(int argc, char **argv)
                                         }
                                     }
 
-                                    std::string conflict_result = print_fff->get_conflict_string();
-                                    if (!conflict_result.empty()) {
-                                       BOOST_LOG_TRIVIAL(error) << "plate "<< index+1<< ": found slicing result conflict!"<< std::endl;
-                                       record_exit_reson(outfile_dir, CLI_GCODE_PATH_CONFLICTS, index+1, cli_errors[CLI_GCODE_PATH_CONFLICTS], sliced_info);
-                                       flush_and_exit(CLI_GCODE_PATH_CONFLICTS);
-                                    }
+                                    // Fleet asks before sending a plate where most nozzles start on the part unprimed
+                                    if (const PurgeBlockPlan& plan = print_fff->purge_block_plan(); plan.short_swaps > 0)
+                                        boost::nowide::cerr << Fleet::UNPRIMED_MARK << ' ' << plan.short_swaps << ' ' << plan.swaps << std::endl;
+
+                                    // A conflict ends the run below. The warnings come first, they often say what causes it.
+                                    const bool has_conflict = !print_fff->get_conflict_string().empty();
 
                                     //check the warnings
                                     if (!g_slicing_warnings.empty())
@@ -7176,25 +7256,26 @@ int CLI::run(int argc, char **argv)
                                         for (unsigned int i = 0; i < g_slicing_warnings.size(); i++)
                                         {
                                             PrintBase::SlicingStatus& status = g_slicing_warnings[i];
-                                            if ((status.warning_step != -1) && (status.message_type != PrintStateBase::SlicingDefaultNotification))
+                                            // A finished step reports itself with an empty text.
+                                            if ((status.warning_step != -1) && !status.text.empty())
                                             {
                                                 sliced_plate_info.warning_message = status.text;
 
                                                 if (status.warning_level == PrintStateBase::WarningLevel::NON_CRITICAL) {
-                                                    BOOST_LOG_TRIVIAL(warning) << "plate "<< index+1<< ": found NON_CRITICAL slicing warnings: "<<status.text <<std::endl;
+                                                    BOOST_LOG_TRIVIAL(warning) << "plate "<< index+1<< ": found NON_CRITICAL slicing warnings: "<<Fleet::on_one_line(status.text) <<std::endl;
                                                     // Always record for AI/CI consumers; under --strict, elevate to a
                                                     // non-zero exit so scripted pipelines don't ship a "warning OK" slice.
                                                     cli_record_warning(sliced_info, "slicing_warning_non_critical",
                                                                        nlohmann::json{{"plate_id", index+1}, {"text", status.text}});
-                                                    if (sliced_info.strict_mode) {
+                                                    if (sliced_info.strict_mode && !has_conflict) {
                                                         sliced_info.sliced_plates.push_back(sliced_plate_info);
                                                         record_exit_reson(outfile_dir, CLI_SLICING_ERROR, index+1, cli_errors[CLI_SLICING_ERROR], sliced_info);
                                                         flush_and_exit(CLI_SLICING_ERROR);
                                                     }
                                                 }
                                                 else {
-                                                    BOOST_LOG_TRIVIAL(warning) << boost::format("plate %1%: found slicing warnings: %2%, no_check=%3%")%(index+1) %status.text %no_check;
-                                                    if (!no_check) {
+                                                    BOOST_LOG_TRIVIAL(warning) << boost::format("plate %1%: found slicing warnings: %2%, no_check=%3%")%(index+1) %Fleet::on_one_line(status.text) %no_check;
+                                                    if (!no_check && !has_conflict) {
                                                         //only following message will be reported under import mode
                                                         if (status.message_type == PrintStateBase::SlicingEmptyGcodeLayers
                                                             || status.message_type == PrintStateBase::SlicingGcodeOverlap)
@@ -7208,6 +7289,11 @@ int CLI::run(int argc, char **argv)
                                             }
                                         }
                                         g_slicing_warnings.clear();
+                                    }
+                                    if (has_conflict) {
+                                       BOOST_LOG_TRIVIAL(error) << "plate "<< index+1<< ": found slicing result conflict!"<< std::endl;
+                                       record_exit_reson(outfile_dir, CLI_GCODE_PATH_CONFLICTS, index+1, cli_errors[CLI_GCODE_PATH_CONFLICTS], sliced_info);
+                                       flush_and_exit(CLI_GCODE_PATH_CONFLICTS);
                                     }
                                     sliced_plate_info.triangle_count = plate_triangle_counts[index];
 
@@ -7225,6 +7311,12 @@ int CLI::run(int argc, char **argv)
                                     outfile = print_fff->export_gcode(outfile, gcode_result, nullptr);
                                     time_using_cache = time_using_cache + ((long long)Slic3r::Utils::get_current_time_utc() - temp_time);
                                     BOOST_LOG_TRIVIAL(info) << "export_gcode finished: time_using_cache update to " << time_using_cache << " secs.";
+                                    // Writing the G-code has warnings of its own. They are only said: with the checks from above
+                                    // they would stop slices that always went through.
+                                    for (const PrintBase::SlicingStatus& status : g_slicing_warnings)
+                                        if (status.warning_step != -1 && !status.text.empty())
+                                            BOOST_LOG_TRIVIAL(warning) << "plate " << index+1 << ": found slicing warnings: " << Fleet::on_one_line(status.text);
+                                    g_slicing_warnings.clear();
                                     if (gcode_result && gcode_result->gcode_check_result.error_code) {
                                         //found gcode error
                                         if ((gcode_result->gcode_check_result.error_code & 0b11100)>0)
@@ -8184,14 +8276,14 @@ bool CLI::setup(int argc, char **argv)
     // We hope that if a DLL is being injected into a OrcaSlicer process, it happens at the very start of the application,
     // thus we shall detect them now.
     if (BlacklistedLibraryCheck::get_instance().perform_check()) {
-        std::wstring text = L"Following DLLs have been injected into the OrcaSlicer process:\n\n";
+        std::wstring text = L"Following DLLs have been injected into the " SLIC3R_APP_NAME L" process:\n\n";
         text += BlacklistedLibraryCheck::get_instance().get_blacklisted_string();
         text += L"\n\n"
-                L"OrcaSlicer is known to not run correctly with these DLLs injected. "
+                SLIC3R_APP_NAME L" is known to not run correctly with these DLLs injected. "
                 L"We suggest stopping or uninstalling these services if you experience "
-                L"crashes or unexpected behaviour while using OrcaSlicer.\n"
-                L"For example, ASUS Sonic Studio injects a Nahimic driver, which makes OrcaSlicer "
-                L"to crash on a secondary monitor";
+                L"crashes or unexpected behaviour while using " SLIC3R_APP_NAME L".\n"
+                L"For example, ASUS Sonic Studio injects a Nahimic driver, which makes " SLIC3R_APP_NAME
+                L" crash on a secondary monitor";
         MessageBoxW(NULL, text.c_str(), L"Warning"/*L"Incopatible library found"*/, MB_OK);
     }
 #endif

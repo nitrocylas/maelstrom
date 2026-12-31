@@ -1,0 +1,7 @@
+#ifndef slic3r_maelstrom_version_h_
+#define slic3r_maelstrom_version_h_
+
+// On its own because it changes with every update, and half the app includes libslic3r_version.h.
+#define FLEET_APP_VERSION "@FLEET_APP_VERSION@"
+
+#endif // slic3r_maelstrom_version_h_

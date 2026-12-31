@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstddef>
 #include <cstdio>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <string>
@@ -522,6 +523,32 @@ public:
 	WipeTowerWriter2& extrude(const Vec2f &dest, const float f = 0.f) 
 		{ return extrude(dest.x(), dest.y(), f); }
 
+	// How travel_over() lifts. z_offset because the Z written here goes to the printer as it is.
+	WipeTowerWriter2& set_lift(float hop, float z_offset, float retract_length, float retract_speed)
+	{
+		m_lift_hop            = hop;
+		m_lift_z_offset       = z_offset;
+		m_lift_retract_length = retract_length;
+		m_lift_retract_speed  = retract_speed;
+		return *this;
+	}
+
+	bool lifts() const { return m_lift_hop > 0.f; }
+
+	// Travel across what is already printed on this layer. Purged plastic doesn't lie flat, and a nozzle that comes
+	// through at the same height catches on it until a piece of the tower breaks out.
+	WipeTowerWriter2& travel_over(const Vec2f &dest)
+	{
+		constexpr float SHORT_WAY = 2.f; // mm, not worth a lift
+		if (!lifts() || (dest - m_current_pos).norm() < SHORT_WAY)
+			return travel(dest);
+		retract(m_lift_retract_length, m_lift_retract_speed);
+		m_gcode += "G1" + set_format_Z(m_current_z + m_lift_z_offset + m_lift_hop) + "\n";
+		travel(dest, 7200.f);
+		m_gcode += "G1" + set_format_Z(m_current_z + m_lift_z_offset) + "\n";
+		return retract(-m_lift_retract_length, m_lift_retract_speed);
+	}
+
     WipeTowerWriter2& rectangle(const Vec2f& ld,float width,float height,const float f = 0.f)
     {
         Vec2f corners[4];
@@ -535,8 +562,12 @@ public:
         if (y()-ld.y() > ld.y()+height-y())   // closer to the top
             index_of_closest = (index_of_closest==0 ? 3 : 2);
 
-        travel(corners[index_of_closest].x(), y());      // travel to the closest corner
-        travel(x(),corners[index_of_closest].y());
+        if (lifts())
+            travel_over(corners[index_of_closest]);
+        else {
+            travel(corners[index_of_closest].x(), y());      // travel to the closest corner
+            travel(x(),corners[index_of_closest].y());
+        }
 
         int i = index_of_closest;
         do {
@@ -670,6 +701,10 @@ public:
 	// Set speed factor override percentage.
 	WipeTowerWriter2& speed_override(int speed)
 	{
+        // Klipper can't put the old value back afterwards, so this would undo a speed picked
+        // during the print at every filament change.
+        if (m_gcode_flavor == gcfKlipper)
+            return *this;
         m_gcode += "M220 S" + std::to_string(speed) + "\n";
 		return *this;
     }
@@ -913,7 +948,7 @@ public:
 
         int index_of_closest = get_closet_idx(segments);
         int i                = index_of_closest;
-        travel(segments[i].start); // travel to the closest points
+        travel_over(segments[i].start); // travel to the closest points
         segments[i].is_arc ? extrude_arc(segments[i].arcsegment, feedrate) : extrude(segments[i].end, feedrate);
         do {
             i = (i + 1) % segments.size();
@@ -936,6 +971,10 @@ private:
 	Vec2f         m_current_pos;
     std::vector<Vec2f>  m_wipe_path;
 	float    	  m_current_z;
+	float    	  m_lift_hop            = 0.f;
+	float    	  m_lift_z_offset       = 0.f;
+	float    	  m_lift_retract_length = 0.f;
+	float    	  m_lift_retract_speed  = 0.f;
 	float 	  	  m_current_feedrate;
     size_t        m_current_tool;
 	float 		  m_layer_height;
@@ -1055,6 +1094,7 @@ WipeTower2::WipeTower2(const PrintConfig& config, const PrintRegionConfig& defau
     m_extra_spacing_wipe(float(config.wipe_tower_extra_spacing/100. * config.wipe_tower_extra_flow/100.)),
     m_extra_spacing_ramming(float(config.wipe_tower_extra_spacing/100.)),
     m_y_shift(0.f),
+    m_z_offset(float(config.z_offset)),
     m_z_pos(0.f),
     m_bridging(float(config.wipe_tower_bridging)),
     m_sparse_layers_skipped(wipe_tower_sparse_layers_skipped(config)),
@@ -1224,6 +1264,7 @@ void WipeTower2::set_extruder(size_t idx, const PrintConfig& config)
 
     m_filpar[idx].retract_length = config.retraction_length.get_at(idx);
     m_filpar[idx].retract_speed  = config.retraction_speed.get_at(idx);
+    m_filpar[idx].z_hop          = float(config.z_hop.get_at(idx));
 }
 
 
@@ -1932,29 +1973,8 @@ void WipeTower2::toolchange_Wipe(
 
 		float traversed_x = writer.x();
 
-        // BBS gap wall: iron the first few mm of the purge, then drag the retracted nozzle
-        // back out through the wall gap and scrub it with a dry spiral centred on the entry
-        // point so the toolchange start blob is not left on the wall (same sequence as the
-        // BBL tower's toolchange_wipe_new; the spiral self-disables when the filament's
-        // tower ironing area is 0). WT2's entry gap always sits at the left-edge entry
-        // point, so only iron when the purge actually starts there heading right (in-place
-        // toolchangers do; SEMM ram/cooling moves leave the nozzle mid-box, far from any gap).
-        if (i == 0 && m_use_gap_wall && !interface_layer && !priming && m_left_to_right &&
-            writer.x() - xl < 2.5f * line_width) {
-            float ironing_length = 3.f;
-            if (xr - writer.x() < ironing_length)
-                ironing_length = std::max(xr - writer.x(), 0.f);
-            const float retract_length = m_filpar[m_current_tool].retract_length;
-            const float retract_speed  = m_filpar[m_current_tool].retract_speed * 60.f;
-            writer.extrude(writer.x() + ironing_length, writer.y(), wipe_speed);
-            writer.retract(retract_length, retract_speed);
-            writer.travel(writer.x() - 1.5f * ironing_length, writer.y(), 600.f);
-            writer.travel(writer.x() + 0.5f * ironing_length, writer.y(), 240.f);
-            const Vec2f iron_end(writer.x() + ironing_length, writer.y());
-            writer.spiral_flat_ironing(writer.pos(), m_filpar[m_current_tool].tower_ironing_area, m_perimeter_width, flat_iron_speed);
-            writer.travel(iron_end, wipe_speed);
-            writer.retract(-retract_length, retract_speed);
-        }
+        // OrcaSlicer rubs the start of the purge with the retracted nozzle here, to keep its blob off the wall. It is the
+        // same spot on every layer, and on his Creator that dug a hole and pulled a 16 hour tower off the bed.
 
 		if (m_left_to_right)
             writer.extrude(xr - (i % 4 == 0 ? 0 : 1.5f*line_width), writer.y(), wipe_speed);
@@ -1994,6 +2014,13 @@ void WipeTower2::toolchange_Wipe(
 
 
 
+void WipeTower2::lift_with(WipeTowerWriter2& writer, size_t tool) const
+{
+    // Without its sparse layers the tower is lower than the print, and only GCode.cpp knows at what Z it really is.
+    if (tool < m_filpar.size() && !m_sparse_layers_skipped)
+        writer.set_lift(m_filpar[tool].z_hop, m_z_offset, m_filpar[tool].retract_length, m_filpar[tool].retract_speed * 60.f);
+}
+
 WipeTower::ToolChangeResult WipeTower2::finish_layer()
 {
 	assert(! this->layer_finished());
@@ -2006,6 +2033,7 @@ WipeTower::ToolChangeResult WipeTower2::finish_layer()
 		.set_z(m_z_pos)
 		.set_initial_tool(m_current_tool)
         .set_y_shift(m_y_shift - (m_current_shape == SHAPE_REVERSED ? m_layer_info->toolchanges_depth() : 0.f));
+    lift_with(writer, m_current_tool);
 
 
     // Slow down on the 1st layer.
@@ -2028,12 +2056,14 @@ WipeTower::ToolChangeResult WipeTower2::finish_layer()
     if (fill_box.ru.y() - fill_box.rd.y() > m_perimeter_width - WT_EPSILON)
         writer.rectangle(fill_box.ld, fill_box.rd.x()-fill_box.ld.x(), fill_box.ru.y()-fill_box.rd.y(), feedrate);
 
-    // we are in one of the corners, travel to ld along the perimeter:
-    if (writer.x() > fill_box.ld.x()+EPSILON) writer.travel(fill_box.ld.x(),writer.y());
-    if (writer.y() > fill_box.ld.y()+EPSILON) writer.travel(writer.x(),fill_box.ld.y());
-
     // Extrude infill to support the material to be printed above.
     const float dy = (fill_box.lu.y() - fill_box.ld.y() - m_perimeter_width);
+    // we are in one of the corners, travel to ld along the perimeter:
+    if (!writer.lifts()) {
+        if (writer.x() > fill_box.ld.x()+EPSILON) writer.travel(fill_box.ld.x(),writer.y());
+        if (writer.y() > fill_box.ld.y()+EPSILON) writer.travel(writer.x(),fill_box.ld.y());
+    } else if (dy > m_perimeter_width) // without infill there is nothing to do in that corner
+        writer.travel_over(fill_box.ld);
     float left = fill_box.lu.x() + 2*m_perimeter_width;
     float right = fill_box.ru.x() - 2 * m_perimeter_width;
     if (dy > m_perimeter_width)
@@ -2080,7 +2110,7 @@ WipeTower::ToolChangeResult WipeTower2::finish_layer()
             const float dx = (right-left)/n;
             for (int i=1;i<=n;++i) {
                 float x=left+dx*i;
-                writer.travel(x,writer.y());
+                writer.travel_over(Vec2f(x, writer.y()));
                 writer.extrude(x,i%2 ? fill_box.rd.y() : fill_box.ru.y());
             }
         }
@@ -2432,16 +2462,16 @@ int WipeTower2::first_toolchange_to_nonsoluble_nonsupport(
     return 0;
 }
 
+// `over` goes from where the first one ends to where the second starts, past everything the first one purged.
 static WipeTower::ToolChangeResult merge_tcr(WipeTower::ToolChangeResult& first,
-                                             WipeTower::ToolChangeResult& second)
+                                             WipeTower::ToolChangeResult& second,
+                                             const std::function<std::string(const Vec2f& from, const Vec2f& to)>& over)
 {
     assert(first.new_tool == second.initial_tool);
     WipeTower::ToolChangeResult out = first;
     out.is_contact = first.is_contact || second.is_contact;
     if (first.end_pos != second.start_pos)
-        out.gcode += "G1 X" + Slic3r::float_to_string_decimal_point(second.start_pos.x(), 3)
-                     + " Y" + Slic3r::float_to_string_decimal_point(second.start_pos.y(), 3)
-                     + " F7200\n";
+        out.gcode += over(first.end_pos, second.start_pos);
     out.gcode += second.gcode;
     out.extrusions.insert(out.extrusions.end(), second.extrusions.begin(), second.extrusions.end());
     out.end_pos = second.end_pos;
@@ -2553,6 +2583,14 @@ void WipeTower2::generate(std::vector<std::vector<WipeTower::ToolChangeResult>> 
         int idx = first_toolchange_to_nonsoluble_nonsupport(layer.tool_changes);
         WipeTower::ToolChangeResult finish_layer_tcr;
 
+        const size_t merging_tool = idx == -1 ? m_current_tool : layer.tool_changes[idx].new_tool;
+        const auto   over         = [this, merging_tool](const Vec2f& from, const Vec2f& to) {
+            WipeTowerWriter2 writer(m_layer_height, m_perimeter_width, m_gcode_flavor, m_filpar, m_enable_arc_fitting);
+            writer.set_z(m_z_pos).set_initial_tool(merging_tool).set_initial_position(from);
+            lift_with(writer, merging_tool);
+            return writer.feedrate(7200.f).travel_over(to).gcode();
+        };
+
         if (idx == -1) {
             // if there is no toolchange switching to non-soluble, finish layer
             // will be called at the very beginning. That's the last possibility
@@ -2572,11 +2610,11 @@ void WipeTower2::generate(std::vector<std::vector<WipeTower::ToolChangeResult>> 
         }
         else {
             if (idx == -1) {
-                layer_result[0] = merge_tcr(finish_layer_tcr, layer_result[0]);
+                layer_result[0] = merge_tcr(finish_layer_tcr, layer_result[0], over);
                 layer_result[0].force_travel = true;
             }
             else
-                layer_result[idx] = merge_tcr(layer_result[idx], finish_layer_tcr);
+                layer_result[idx] = merge_tcr(layer_result[idx], finish_layer_tcr, over);
         }
 
         if (layer.combined_away)

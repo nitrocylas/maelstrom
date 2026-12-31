@@ -122,8 +122,9 @@ static void inject_vue_resize_workaround(wxWebView *webView)
 static void add_page_strings(wxWebView *webView)
 {
     const nlohmann::json strings = {
-        {"printer_connection", _u8L("Printer Connection")},
-        {"printer_connection_setup", _u8L("Please set up your printer connection to view the device.")},
+        {"printer_connection", _u8L("No address for this printer")},
+        {"printer_connection_setup", _u8L("This tab shows the web page of the printer picked in Prepare. "
+                                          "Your printers, with cameras and controls, are in Fleet.")},
     };
     webView->AddUserScript(wxString::FromUTF8(WebViewHostDialog::localized_strings_script(strings)));
 }

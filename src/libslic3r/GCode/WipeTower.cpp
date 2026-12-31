@@ -1263,6 +1263,10 @@ public:
 	// Set speed factor override percentage.
 	WipeTowerWriter& speed_override(int speed)
 	{
+        // Klipper can't put the old value back afterwards, so this would undo a speed picked
+        // during the print at every filament change.
+        if (m_gcode_flavor == gcfKlipper)
+            return *this;
         m_gcode += "M220 S" + std::to_string(speed) + "\n";
 		return *this;
     }

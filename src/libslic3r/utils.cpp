@@ -59,6 +59,10 @@
 #include <string_view>
 #include <vector>
 #include <regex>
+#include <tbb/scalable_allocator.h>
+#ifdef _WIN32
+#include <malloc.h>
+#endif
 
 #include "Semver.hpp"
 #include "format.hpp"
@@ -197,6 +201,10 @@ void set_logging_level(unsigned int level)
 
 void set_logging_file(const std::string &file)
 {
+	// The command line passes an empty name when nobody asked for a file. Boost would then write everything into a
+	// 00000.log wherever it was started, and nothing to the standard output, where the Fleet reads the progress.
+	if (file.empty())
+		return;
 	boost::log::add_file_log(file);
 }
 
@@ -1542,7 +1550,7 @@ std::string string_printf(const char *format, ...)
 
 std::string header_slic3r_generated()
 {
-	return std::string(SLIC3R_APP_NAME " " SoftFever_VERSION);
+	return std::string(GCODE_PRODUCER_NAME " " SoftFever_VERSION);
 }
 
 std::string header_gcodeviewer_generated()
@@ -1885,6 +1893,15 @@ std::string log_memory_info(bool ignore_loglevel)
 #endif
     }
     return out;
+}
+
+void release_spare_memory()
+{
+    // Slicing goes through TBB's allocator, which holds on to hundreds of MB in case of a next slice.
+    scalable_allocation_command(TBBMALLOC_CLEAN_ALL_BUFFERS, nullptr);
+#ifdef _WIN32
+    _heapmin();
+#endif
 }
 
 // Returns the size of physical memory (RAM) in bytes.

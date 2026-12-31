@@ -1,4 +1,5 @@
 #include "Plater.hpp"
+#include "slic3r/GUI/Theme.hpp"
 #include "../Utils/NetworkAgent.hpp"
 #include "IPrinterAgent.hpp"
 #include "CalibUtils.hpp"
@@ -191,6 +192,7 @@
 
 #include "GUI.hpp"
 #include "GUI_App.hpp"
+#include "FleetPrepareSlots.hpp"
 #include "Shortcuts.hpp"
 #include "GUI_ObjectList.hpp"
 #ifdef __WXGTK__
@@ -250,6 +252,7 @@
 #include "Widgets/MultiNozzleSync.hpp"           // NozzleOption, tryPopUpMultiNozzleDialog, setExtruderNozzleCount
 #include "DeviceCore/DevNozzleSystem.h"          // DevNozzle, GetExtNozzles / GetRackNozzles
 #include "ProjectDirtyStateManager.hpp"
+#include "ProjectTabStore.hpp"
 #include "Gizmos/GLGizmoSimplify.hpp" // create suggestion notification
 #include "Gizmos/GLGizmoSVG.hpp" // Drop SVG file
 #include "Gizmos/GizmoObjectManipulation.hpp"
@@ -2901,10 +2904,10 @@ Sidebar::Sidebar(Plater *parent)
 
         struct PanelColors {
             wxColour bg_normal = "#FFFFFF";
-            wxColour bg_focus  = "#E5F0EE";
+            wxColour bg_focus  = ::Slic3r::Theme::colour(0xE5F0EE);
             wxColour bd_normal = "#DBDBDB";
-            wxColour bd_hover  = "#009688";
-            wxColour bd_focus  = "#009688";
+            wxColour bd_hover  = ::Slic3r::Theme::colour(0x009688);
+            wxColour bd_focus  = ::Slic3r::Theme::colour(0x009688);
         };
         PanelColors panel_color;
 
@@ -3589,7 +3592,7 @@ Sidebar::Sidebar(Plater *parent)
             e.Skip();
             return;
         }
-        p->m_search_bar->SetBorderColor(wxColour("#009688"));
+        p->m_search_bar->SetBorderColor(::Slic3r::Theme::colour(0x009688));
         wxPoint pos = this->p->m_search_bar->ClientToScreen(wxPoint(0, 0));
 #ifndef __WXGTK__
         pos.y += this->p->m_search_bar->GetRect().height;
@@ -3986,6 +3989,8 @@ void Sidebar::update_presets(Preset::Type preset_type)
     {
         update_all_preset_comboboxes();
         p->show_preset_comboboxes();
+        if (FleetPrepareSlots* slots = wxGetApp().prepare_slots())
+            slots->printer_changed();
 
         /* update bed shape */
         Tab* printer_tab = wxGetApp().get_tab(Preset::TYPE_PRINTER);
@@ -6245,8 +6250,11 @@ void Sidebar::load_ams_list(MachineObject* obj)
     if (obj) {
         filament_ams_list = build_filament_ams_list(obj);
     }
+    load_slot_list(std::move(filament_ams_list), obj ? obj->get_dev_id() : "");
+}
 
-    const std::string& device = obj ? obj->get_dev_id() : "";
+void Sidebar::load_slot_list(std::map<int, DynamicPrintConfig> filament_ams_list, const std::string& device)
+{
     const bool same_device = p->ams_list_device == device;
 
     // Keep sync metadata out of the device payload, but preserve it across a
@@ -7616,6 +7624,7 @@ struct Plater::priv
     void on_select_preset(wxCommandEvent&);
     void on_slicing_update(SlicingStatusEvent&);
     void on_slicing_completed(wxCommandEvent&);
+    void pack_finished_plate();
     void on_process_completed(SlicingProcessCompletedEvent&);
     void on_export_began(wxCommandEvent&);
     void on_export_finished(wxCommandEvent&);
@@ -7739,6 +7748,7 @@ struct Plater::priv
     wxString get_project_filename(const wxString& extension = wxEmptyString) const;
     wxString get_export_gcode_filename(const wxString& extension = wxEmptyString, bool only_filename = false, bool export_all = false) const;
     void set_project_filename(const wxString& filename);
+    void forget_project_file(const wxString& name); // saving then asks where to
 
     //BBS store bbs project name
     wxString get_project_name();
@@ -8355,8 +8365,14 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
             if (Slic3r::has_restore_data(last_backup, originfile)) {
                 auto result = MessageDialog(this->q, _L("Previously unsaved items have been detected. Do you want to restore them\?"), wxString(SLIC3R_APP_FULL_NAME) + " - " + _L("Restore"), wxYES_NO | wxYES_DEFAULT | wxCENTRE).ShowModal();
                 if (result == wxID_YES) {
-                    this->q->load_project(from_path(last_backup), from_path(originfile));
-                    Slic3r::backup_soon();
+                    // The backup of a project that was woken in a tab reads its unchanged meshes from the
+                    // tab's own copy. That isn't his file though, Ctrl+S must never save there.
+                    const std::string tab_copy = ProjectTabStore::is_project_file(originfile) ? originfile : std::string();
+                    this->q->load_project(from_path(last_backup), tab_copy.empty() ? from_path(originfile) : wxString());
+                    const bool recovered = !this->q->is_empty_project();
+                    if (recovered)
+                        Slic3r::backup_soon();
+                    this->main_frame->restore_project_tabs(recovered, tab_copy);
                     return;
                 }
             }
@@ -8373,6 +8389,7 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
                 // Skips the preset reload; trigger_restore_project()'s callers load the presets first.
                 this->q->new_project(skip_confirm, true, wxString(), false);
             }
+            this->main_frame->restore_project_tabs(false);
         });
         //wxPostEvent(this->q, wxCommandEvent{EVT_RESTORE_PROJECT});
     }
@@ -8385,6 +8402,13 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
         }
         wxGetApp().mainframe->Show();
         wxGetApp().mainframe->Raise();
+        // A project from Explorer gets a tab of its own, a model is added to the open plate. Several files
+        // together are a new project, whatever else is open.
+        if (input_files.size() > 1 && std::any_of(input_files.begin(), input_files.end(), [](const wxString& file) { return file.Lower().EndsWith(".3mf"); }))
+            if (wxGetApp().mainframe->show_or_make_room("") == TabRoom::Refused)
+                return;
+        if (input_files.size() == 1 && input_files[0].Lower().EndsWith(".3mf") && wxGetApp().mainframe->show_or_make_room(into_u8(input_files[0])) != TabRoom::Made)
+            return;
         this->q->load_files(input_files);
     });
     
@@ -9065,7 +9089,9 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
 #endif // _WIN32
         const auto filename         = path.filename();
         int  progress_percent = static_cast<int>(100.0f * static_cast<float>(i) / static_cast<float>(input_files.size()));
-        const auto real_filename    = (strategy & LoadStrategy::Restore) ? input_files[++i].filename() : filename;
+        const auto real_filename    = (strategy & LoadStrategy::Restore) ? input_files[++i].filename() :
+                                      q->m_resuming_tab.empty()          ? filename :
+                                                                           fs::path(q->m_resuming_tab);
         const auto dlg_info         = _L("Loading file") + ": " + from_path(real_filename);
         BOOST_LOG_TRIVIAL(trace) << __FUNCTION__ << boost::format(": load file %1%") % filename;
         dlg_cont = dlg.Update(progress_percent, dlg_info);
@@ -9568,7 +9594,7 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
                         }
 
                         auto choise = wxGetApp().app_config->get("no_warn_when_modified_gcodes");
-                        if (!published_config.published && (choise.empty() || choise != "true")) {
+                        if (!published_config.published && q->m_resuming_tab.empty() && (choise.empty() || choise != "true")) {
                             // BBS: first validate the printer
                             // validate the system profiles
                             std::set<std::string> modified_gcodes;
@@ -10124,7 +10150,7 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
         }
     }
 
-    if (load_config) {
+    if (load_config && q->m_resuming_tab.empty()) {
         DeviceManager *dev = Slic3r::GUI::wxGetApp().getDeviceManager();
         if (dev) {
             MachineObject *obj = dev->get_selected_machine();
@@ -13222,7 +13248,14 @@ void Plater::priv::on_slicing_update(SlicingStatusEvent &evt)
                 if (evt.status.message_type == PrintStateBase::SlicingNotificationType::SlicingReplaceInitEmptyLayers || evt.status.message_type == PrintStateBase::SlicingNotificationType::SlicingEmptyGcodeLayers) {
                     notif_level = NotificationManager::NotificationLevel::SeriousWarningNotificationLevel;
                 }
-                notification_manager->push_slicing_warning_notification(warning.message, false, model_object, object_id, warning_step, warning.message_id, notif_level);
+                if (warning.message_id == PrintStateBase::SlicingPurgeHasNoRoom)
+                    notification_manager->push_slicing_warning_notification(warning.message, object_id, warning_step, warning.message_id,
+                                                                            _u8L("Add a purge block"), [this](wxEvtHandler*) {
+                                                                                q->add_purge_block();
+                                                                                return true;
+                                                                            });
+                else
+                    notification_manager->push_slicing_warning_notification(warning.message, false, model_object, object_id, warning_step, warning.message_id, notif_level);
                 add_warning(warning, object_id.id);
             }
         }
@@ -13345,6 +13378,17 @@ bool Plater::priv::warnings_dialog()
 }
 
 //BBS: add project slice logic
+// The preview packs the moves of a plate it shows. The others of "Slice all", and one sliced from Prepare, end here.
+void Plater::priv::pack_finished_plate()
+{
+    PartPlate* plate = background_process.get_current_plate();
+    if (plate == nullptr || plate->get_slice_result() == nullptr)
+        return;
+    GCodeProcessorResult& result = *plate->get_slice_result();
+    std::lock_guard<std::mutex> lock(result.result_mutex);
+    result.pack_moves();
+}
+
 void Plater::priv::on_process_completed(SlicingProcessCompletedEvent &evt)
 {
     BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << boost::format(": enter, m_ignore_event %1%, status %2%")%m_ignore_event %evt.status();
@@ -13530,12 +13574,15 @@ void Plater::priv::on_process_completed(SlicingProcessCompletedEvent &evt)
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(":finished, reload print soon");
         m_is_slicing = false;
         this->preview->reload_print(false);
+        pack_finished_plate();
+        release_spare_memory();
         q->mark_plate_toolbar_image_dirty();
         q->SetDropTarget(new PlaterDropTarget(*main_frame, *q));
     }
     else
     {
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(":slicing all, plate %1% finished, start next slice...")%m_cur_slice_plate;
+        pack_finished_plate();
         m_cur_slice_plate++;
 
         q->Freeze();
@@ -13923,13 +13970,6 @@ void Plater::priv::on_tab_selection_changing(wxBookCtrlEvent& e)
         if (selecting_web_device_tab) {
             // Use the selected discovered machine when the preset has no host.
             main_frame->load_printer_url();
-        } else if (new_name == TAB_ID_MONITOR && wxGetApp().preset_bundle != nullptr) {
-            auto     cfg = wxGetApp().preset_bundle->printers.get_edited_preset().config;
-            wxString url = from_u8(PrintHost::get_print_host_webui(&cfg));
-            if (PrinterWebView* view = PrinterWebView::if_built(); view != nullptr && url.empty()) {
-                // It's missing_connection page, reload so that we can replay the gif image
-                view->reload();
-            }
         }
     }
 }
@@ -14455,8 +14495,8 @@ void Plater::priv::set_project_name(const wxString& project_name)
     if (!m_project_name.IsEmpty())
         wxGetApp().mainframe->update_title_colour_after_set_title();
 #else
-    wxGetApp().mainframe->SetTitle(m_project_name + " - OrcaSlicer");
-    wxGetApp().mainframe->topbar()->SetTitle(m_project_name);
+    wxGetApp().mainframe->SetTitle(m_project_name + " - " SLIC3R_APP_NAME);
+    wxGetApp().mainframe->on_project_title_changed();
 #endif
 }
 
@@ -14475,9 +14515,15 @@ void Plater::priv::update_title_dirty_status()
     wxGetApp().mainframe->SetTitle(title);
     wxGetApp().mainframe->update_title_colour_after_set_title();
 #else
-    wxGetApp().mainframe->SetTitle(title + " - OrcaSlicer");
-    wxGetApp().mainframe->topbar()->SetTitle(title);
+    wxGetApp().mainframe->SetTitle(title + " - " SLIC3R_APP_NAME);
+    wxGetApp().mainframe->on_project_title_changed();
 #endif    
+}
+
+void Plater::priv::forget_project_file(const wxString& name)
+{
+    m_project_folder.clear();
+    set_project_name(name);
 }
 
 void Plater::priv::set_project_filename(const wxString& filename)
@@ -16232,6 +16278,11 @@ void Plater::load_project(wxString const& filename2,
 
     Plater::TakeSnapshot snapshot(this, "Load Project", UndoRedo::SnapshotType::ProjectSeparator);
 
+    // Before reading it. If it is written again meanwhile, what got loaded is the old one. What a crash backup
+    // was made from nobody knows anymore.
+    bool            opened_his_file = false;
+    const FileStamp file_stamp = load_restore ? FileStamp() : FileStamp::of(path);
+
     std::vector<fs::path> input_paths;
     input_paths.push_back(path);
     if (strategy & LoadStrategy::Restore)
@@ -16248,6 +16299,8 @@ void Plater::load_project(wxString const& filename2,
     if (!res.empty() && !loaded_published && (load_restore || !(strategy & LoadStrategy::Silence))) {
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << __LINE__ << " call set_project_filename: " << (load_restore ? originfile : filename);
         p->set_project_filename(load_restore ? originfile : filename);
+        m_file_stamp = file_stamp;
+        opened_his_file = !load_restore;
         if (load_restore && originfile.IsEmpty()) {
         p->set_project_name(_L("Untitled"));
         }
@@ -16263,6 +16316,7 @@ void Plater::load_project(wxString const& filename2,
         if (using_exported_file()) {
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << __LINE__ << " using ecported set project filename: " << filename;
             p->set_project_filename(filename);
+            m_file_stamp = file_stamp;
         } else if (loaded_published && !res.empty()) {
             // A "published" 3MF loads as a new project: its path must not become the project
             // filename (Save/Ctrl-S prompts for a destination instead of overwriting it);
@@ -16308,6 +16362,8 @@ void Plater::load_project(wxString const& filename2,
 
     auto       has_modify = is_flush_config_modified();
     sidebar().set_flushing_volume_warning(has_modify);
+    if (opened_his_file)
+        wxGetApp().mainframe->project_file_is_newer();
 
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << __LINE__ << " load project done";
 }
@@ -16327,8 +16383,36 @@ int Plater::save_project(bool saveAs)
     if (filename == "<cancel>")
         return wxID_CANCEL;
 
+    // Save As has asked already.
+    if (const SaveQuestion question = question_before_saving(into_path(filename), m_file_stamp); !saveAs && question != SaveQuestion::None) {
+        const fs::path copy = free_name_beside(into_path(filename));
+        wxString       what = _L("You opened \"%1%\" and changed it here. Saving now would replace the file you opened.");
+        if (question == SaveQuestion::Changed)
+            what = _L("\"%1%\" was changed by another program after you opened it here. Saving now would put your older version over the new one.");
+        else if (question == SaveQuestion::MaybeChanged)
+            what = _L("\"%1%\" may have been changed by another program after you opened it here. Saving now could put an older version over a newer one.");
+        MessageDialog ask(this, format_wxstr(what + "\n\n" + _L("Save yours next to it as \"%2%\" instead?"), from_path(into_path(filename).filename()), from_path(copy.filename())),
+                          _L("Save project"), wxYES_NO | wxCANCEL | wxYES_DEFAULT | wxICON_WARNING);
+        ask.SetButtonLabel(wxID_YES, _L("Save as a copy"));
+        ask.SetButtonLabel(wxID_NO, _L("Replace it"));
+        switch (ask.ShowModal()) {
+        case wxID_YES: filename = from_path(copy); break;
+        case wxID_NO: break;
+        default: return wxID_CANCEL;
+        }
+    }
+    return save_project_to(filename);
+}
+
+int Plater::save_project_as_copy()
+{
+    return save_project_to(from_path(free_name_beside(into_path(get_project_filename(".3mf")))));
+}
+
+int Plater::save_project_to(const wxString& filename)
+{
     //BBS export 3mf without gcode
-    auto save_strategy = SaveStrategy::SplitModel | SaveStrategy::ShareMesh;
+    auto save_strategy = SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::FlushToDisk;
     bool full_pathnames = wxGetApp().app_config->get_bool("export_sources_full_pathnames");
     if (full_pathnames) {
         save_strategy = save_strategy | SaveStrategy::FullPathSources;
@@ -16354,6 +16438,7 @@ int Plater::save_project(bool saveAs)
     Slic3r::remove_backup(model(), false);
 
     p->set_project_filename(filename);
+    m_file_stamp = FileStamp::of_saved(into_path(filename));
     BOOST_LOG_TRIVIAL(trace) << __FUNCTION__ << __LINE__ << " call set_project_filename: " << filename;
 
     up_to_date(true, false);
@@ -16372,7 +16457,174 @@ int Plater::save_project(bool saveAs)
     catch (...) {}
 
     update_title_dirty_status();
+    wxGetApp().mainframe->project_file_is_newer();
     return wxID_YES;
+}
+
+bool Plater::suspend_project(ProjectTab& tab, const fs::path& folder, std::string& error)
+{
+    tab.name         = into_u8(p->get_project_name());
+    tab.file_stamp   = m_file_stamp;
+    tab.unsaved      = false;
+    tab.has_snapshot = false;
+    tab.snapshot_outdated = false;
+    tab.in_preview   = is_preview_shown();
+    tab.plate        = p->partplate_list.get_curr_plate_index();
+    tab.sliced.clear();
+
+    if (only_gcode_mode() || using_exported_file()) {
+        tab.kind         = ProjectTabKind::Preview;
+        tab.file         = into_u8(only_gcode_mode() ? m_last_loaded_gcode : get_project_filename(".3mf"));
+        tab.has_snapshot = true;
+        boost::system::error_code ec;
+        if (fs::exists(fs::path(tab.file), ec))
+            return true;
+        error = _u8L("The file it was opened from is gone.");
+        return false;
+    }
+
+    tab.kind = ProjectTabKind::Project;
+    tab.file = into_u8(get_project_filename(".3mf"));
+    if (is_empty_project())
+        return true;
+    tab.unsaved = !up_to_date(false, false) || is_project_dirty();
+
+    // Written next to the last snapshot and swapped in, so a full disk can't cost him the older one too.
+    const fs::path project = ProjectTabStore::project_file(folder);
+    const fs::path fresh   = folder / "new.3mf";
+    boost::system::error_code ec;
+    fs::create_directories(folder, ec);
+    // FullPathSources keeps "Reload from disk" working after waking up.
+    if (export_3mf(fresh, SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::FullPathSources | SaveStrategy::WithSliceInfo |
+                              SaveStrategy::Silence | SaveStrategy::FlushToDisk) < 0) {
+        error = _u8L("The project couldn't be written to disk.");
+        fs::remove(fresh, ec);
+        return false;
+    }
+    if (const std::error_code rename_ec = rename_file(fresh.string(), project.string())) {
+        error = rename_ec.message();
+        return false;
+    }
+    tab.has_snapshot = true;
+
+    // The viewer maps the G-code file it shows, Windows won't move it before that is let go.
+    std::vector<std::pair<int, fs::path>> sliced;
+    for (int index = 0; index < p->partplate_list.get_plate_count(); ++index) {
+        PartPlate* plate = p->partplate_list.get_plate(index);
+        if (plate->is_slice_result_valid() && fs::exists(plate->get_tmp_gcode_path(), ec))
+            sliced.emplace_back(index, plate->get_tmp_gcode_path());
+    }
+    if (!sliced.empty())
+        p->reset_gcode_toolpaths();
+    for (const auto& [index, gcode] : sliced) {
+        const std::string name = gcode.filename().string();
+        std::string       move_error;
+        if (move_file(gcode, folder / name, move_error)) {
+            p->partplate_list.get_plate(index)->set_tmp_gcode_path((folder / name).string());
+            tab.sliced.push_back({index, name});
+        } else // costs him another slice, not the project
+            BOOST_LOG_TRIVIAL(warning) << "Project tabs: couldn't keep the G-code of plate " << index + 1 << ": " << move_error;
+    }
+    return true;
+}
+
+void Plater::name_project_after(const ProjectTab& tab)
+{
+    if (tab.file.empty())
+        p->set_project_name(tab.name.empty() ? _L("Untitled") : from_u8(tab.name));
+    else
+        p->set_project_filename(from_u8(tab.file));
+    m_file_stamp = tab.file_stamp;
+}
+
+bool Plater::resume_project(const ProjectTab& tab, const fs::path& folder)
+{
+    if (m_loading_project)
+        return false;
+
+    // Drops the crash backup of the project that was open, the same way close_with_confirm() does.
+    model().set_backup_path("");
+    up_to_date(true, false);
+    up_to_date(true, true);
+
+    if (!tab.has_snapshot) {
+        new_project(true, false, from_u8(tab.name));
+        return true;
+    }
+    if (tab.kind == ProjectTabKind::Preview) {
+        reset_last_loaded_gcode(); // load_gcode() does nothing for the file it loaded last
+        if (is_gcode_file(tab.file))
+            load_gcode(from_u8(tab.file));
+        else
+            load_project(from_u8(tab.file), "<loadall>");
+        return only_gcode_mode() || using_exported_file();
+    }
+
+    // He saved or opened that file after the tab was last put aside, and then the app didn't close properly.
+    boost::system::error_code ec;
+    const bool      from_file  = wakes_from_file(tab, !tab.file.empty() && fs::exists(fs::path(tab.file), ec));
+    const fs::path  project    = from_file ? fs::path(tab.file) : ProjectTabStore::project_file(folder);
+    const FileStamp file_stamp = from_file ? FileStamp::of(project) : FileStamp();
+
+    m_loading_project = true;
+    m_resuming_tab    = tab.name.empty() ? into_u8(_L("Untitled")) : tab.name;
+    ScopeGuard loading_done([this]() {
+        m_loading_project = false;
+        m_resuming_tab.clear();
+    });
+
+    model().calib_pa_pattern.reset(nullptr);
+    model().plates_custom_gcodes.clear();
+    m_only_gcode    = false;
+    m_exported_file = false;
+    get_notification_manager()->clear_all();
+
+    {
+        ProjectDirtyStateManager::NotificationSuppressor dirty_notify_suppressor(p->dirty_state);
+        reset();
+        // Undo must not lead back into the other tab's project, whose meshes it would also keep in memory.
+        p->undo_redo_stack_main().clear();
+
+        Plater::TakeSnapshot snapshot(this, "Load Project", UndoRedo::SnapshotType::ProjectSeparator);
+        const std::vector<size_t> loaded = load_files(std::vector<fs::path>{project},
+                                                      LoadStrategy::LoadModel | LoadStrategy::LoadConfig | LoadStrategy::Silence);
+        if (loaded.empty())
+            return false;
+
+        reset_project_dirty_initial_presets();
+        update_project_dirty_from_presets();
+        wxGetApp().preset_bundle->export_selections(*wxGetApp().app_config);
+        name_project_after(tab);
+        if (from_file && !(file_stamp == tab.file_stamp))
+            m_file_stamp = file_stamp;
+
+        // After the presets, whose last change would throw the slices away again.
+        std::vector<std::string> gcodes;
+        if (!from_file) // those were sliced from the stored one
+            for (const SlicedPlate& plate : tab.sliced) {
+                gcodes.resize(std::max(gcodes.size(), size_t(plate.plate) + 1));
+                gcodes[plate.plate] = (folder / plate.gcode).string();
+            }
+        p->partplate_list.attach_gcode_files(gcodes);
+    }
+
+    enable_sidebar(true);
+    select_plate(std::clamp(tab.plate, 0, p->partplate_list.get_plate_count() - 1));
+    p->select_view("topfront");
+    p->camera.requires_zoom_to_plate = REQUIRES_ZOOM_TO_ALL_PLATE;
+
+    wxGetApp().app_config->update_last_backup_dir(model().get_backup_path());
+    if (!tab.unsaved)
+        up_to_date(true, false);
+    p->dirty_state.update_from_undo_redo_stack(tab.unsaved);
+    up_to_date(true, true);
+    update_title_dirty_status();
+    refresh_missing_plugin_notifications();
+
+    // Opening the preview reads the kept G-code in. A plate without any would start slicing there.
+    const bool to_preview = tab.in_preview && p->partplate_list.get_curr_plate()->is_slice_result_valid();
+    wxGetApp().mainframe->select_tab(to_preview ? TAB_ID_PREVIEW : TAB_ID_PREPARE);
+    return true;
 }
 
 //BBS import model by model id
@@ -18893,6 +19145,7 @@ bool Plater::load_files(const wxArrayString& filenames)
 
         open_3mf_file(first_file[0]);
         if (load_files(other_file, LoadStrategy::LoadModel).empty()) {  res = false;  }
+        name_after_several(first_file[0], normal_paths);
         break;
 
     case LoadFilesType::MultipleOther: {
@@ -18918,6 +19171,7 @@ bool Plater::load_files(const wxArrayString& filenames)
 
         open_3mf_file(first_file[0]);
         if (load_files(tmf_file, LoadStrategy::LoadModel).empty()) {  res = false;  }
+        name_after_several(first_file[0], normal_paths);
         if (res && handle_zips(other_file)) {
             if (normal_paths.empty()) return true;
         }
@@ -18957,6 +19211,17 @@ LoadType determine_load_type(std::string filename, std::string override_setting)
     } else {
         return LoadType::OpenProject;
     }
+}
+
+void Plater::name_after_several(const fs::path& opened, const std::vector<fs::path>& files)
+{
+    if (into_path(get_project_filename(".3mf")) != opened)
+        return; // they were added to the project that was open
+    std::vector<std::string> names;
+    for (const fs::path& file : files)
+        names.push_back(into_u8(from_path(file.filename())));
+    p->forget_project_file(from_u8(name_for_several(names)));
+    m_file_stamp = {};
 }
 
 bool Plater::open_3mf_file(const fs::path &file_path)
@@ -19069,6 +19334,7 @@ void Plater::add_file()
 
         open_3mf_file(first_file[0]);
         if (!load_files(other_file, LoadStrategy::LoadModel).empty()) { wxGetApp().mainframe->update_title(); }
+        name_after_several(first_file[0], paths);
         break;
 
     case LoadFilesType::MultipleOther: {
@@ -19099,6 +19365,7 @@ void Plater::add_file()
 
         open_3mf_file(first_file[0]);
         load_files(tmf_file, LoadStrategy::LoadModel);
+        name_after_several(first_file[0], paths);
         if (!load_files(other_file, LoadStrategy::LoadModel, false).empty()) {
             wxGetApp().mainframe->update_title();
             if (wxGetApp().app_config->get("recent_models") == "true")
@@ -19225,10 +19492,28 @@ int GUI::Plater::close_with_confirm(std::function<bool(bool)> second_check)
         return wxID_NO;
     }
 
-    MessageDialog dlg(static_cast<wxWindow*>(this), _L("The current project has unsaved changes. Would you like to save before continuing\?"),
+    const wxString project_file = get_project_filename(".3mf");
+    const fs::path file         = into_path(project_file);
+    boost::system::error_code ec;
+    const bool     has_file     = !project_file.IsEmpty() && fs::exists(file, ec);
+    const bool     to_a_copy    = has_file && question_before_saving(file, m_file_stamp) != SaveQuestion::None;
+
+    wxString message = _L("The current project has unsaved changes. Would you like to save before continuing\?");
+    if (to_a_copy)
+        message = format_wxstr(_L("The current project has unsaved changes. Save them next to it as \"%2%\"?\n\n\"%1%\" stays as it is."),
+                               from_path(file.filename()), from_path(free_name_beside(file).filename()));
+    MessageDialog dlg(static_cast<wxWindow*>(this), message,
         wxString(SLIC3R_APP_FULL_NAME) + " - " + _L("Save"), wxYES_NO | wxCANCEL | wxYES_DEFAULT | wxCENTRE);
-    dlg.show_dsa_button(_L("Remember my choice."));
+    if (to_a_copy) {
+        dlg.SetButtonLabel(wxID_YES, _L("Save as a copy"));
+        dlg.SetButtonLabel(wxID_NO, _L("Don't save"));
+    }
     auto choise = wxGetApp().app_config->get("save_project_choise");
+    // A remembered "yes" would write over his file without a word, so it only counts where there is none yet.
+    if (has_file && choise == "yes")
+        choise.clear();
+    if (!has_file)
+        dlg.show_dsa_button(_L("Remember my choice."));
     auto result = choise.empty() ? dlg.ShowModal() : choise == "yes" ? wxID_YES : wxID_NO;
     if (result == wxID_CANCEL)
         return result;
@@ -19236,12 +19521,13 @@ int GUI::Plater::close_with_confirm(std::function<bool(bool)> second_check)
         if (dlg.get_checkbox_state())
             wxGetApp().app_config->set("save_project_choise", result == wxID_YES ? "yes" : "no");
         if (result == wxID_YES) {
-            result = save_project();
+            result = to_a_copy ? save_project_as_copy() : save_project();
             if (result == wxID_CANCEL) {
-                if (choise.empty())
-                    return result;
-                else
-                    result = wxID_NO;
+                // With a remembered "yes" this used to go on and throw his changes away. Stay, and ask next
+                // time, or a full disk would never let him out.
+                if (!choise.empty())
+                    wxGetApp().app_config->set("save_project_choise", "");
+                return result;
             }
         }
     }
@@ -19266,6 +19552,77 @@ void Plater::trigger_restore_project(int skip_confirm)
 
 //BBS
 bool Plater::delete_object_from_model(size_t obj_idx, bool refresh_immediately) { return p->delete_object_from_model(obj_idx, refresh_immediately); }
+
+// The name marks the block, so adding it again swaps out the old one instead of stacking a second.
+static const char* PURGE_BLOCK_NAME = "purge block";
+static constexpr double PURGE_BLOCK_GAP = 5.; // mm to the parts, room for brims
+
+void Plater::add_purge_block()
+{
+    const Print* print = p->background_process.m_fff_print;
+    PartPlate*   plate = p->partplate_list.get_curr_plate();
+    if (print == nullptr || plate == nullptr)
+        return;
+    // A copy: the print gets sliced again as soon as the model changes below.
+    const PurgeBlockPlan plan = print->purge_block_plan();
+    if (plan.short_swaps == 0 || plan.height <= 0.)
+        return;
+
+    const DynamicPrintConfig& config = wxGetApp().preset_bundle->full_config();
+    const double side = purge_block_side(plan.most_swaps_on_a_layer, config.opt_float("prime_volume"), config.opt_float("layer_height"),
+                                         plan.height);
+
+    std::vector<size_t> old_blocks;
+    BoundingBoxf              parts;
+    std::vector<BoundingBoxf> taken;
+    for (size_t obj_idx = 0; obj_idx < p->model.objects.size(); ++obj_idx) {
+        const ModelObject* object = p->model.objects[obj_idx];
+        for (size_t instance = 0; instance < object->instances.size(); ++instance) {
+            if (!plate->contain_instance(int(obj_idx), int(instance)))
+                continue;
+            if (object->name == PURGE_BLOCK_NAME) {
+                old_blocks.push_back(obj_idx);
+                break;
+            }
+            const BoundingBoxf3 box = object->instance_bounding_box(instance);
+            const BoundingBoxf  flat(to_2d(box.min), to_2d(box.max));
+            parts.merge(flat);
+            taken.push_back(flat);
+        }
+    }
+    if (!parts.defined)
+        return;
+    for (const BoundingBoxf3& kept_clear : plate->get_exclude_areas())
+        taken.emplace_back(to_2d(kept_clear.min), to_2d(kept_clear.max));
+    const BoundingBoxf3 bed = plate->get_build_volume();
+    const std::optional<Vec2d> spot = purge_block_spot(BoundingBoxf(to_2d(bed.min), to_2d(bed.max)), parts, taken, side, PURGE_BLOCK_GAP);
+    if (!spot) {
+        get_notification_manager()->push_notification(NotificationType::CustomNotification, NotificationManager::NotificationLevel::WarningNotificationLevel,
+                                                      Slic3r::format(_u8L("No room on this plate for a %1% mm purge block. Move the parts closer together."),
+                                                                     int(side)));
+        return;
+    }
+
+    Plater::TakeSnapshot snapshot(this, _u8L("Add purge block"));
+    for (auto it = old_blocks.rbegin(); it != old_blocks.rend(); ++it)
+        p->delete_object_from_model(*it, false);
+
+    ModelObject* block = p->model.add_object();
+    block->name        = PURGE_BLOCK_NAME;
+    ModelVolume* body  = block->add_volume(TriangleMesh(its_make_cube(side, side, plan.height)));
+    body->name         = PURGE_BLOCK_NAME;
+    // In the nozzle that prints the most layers anyway, so it adds no swaps of its own.
+    block->config.apply(purge_block_settings(plan.busiest_extruder));
+    block->layer_config_ranges = purge_block_ranges(plan.short_heights, config.opt_float("layer_height"));
+    block->add_instance();
+    block->translate(-Vec3d(side / 2., side / 2., plan.height / 2.)); // its_make_cube() starts at the origin
+    block->invalidate_bounding_box();
+    block->instances[0]->set_offset(Vec3d(spot->x(), spot->y(), plan.height / 2.));
+    block->ensure_on_bed();
+    block->instances[0]->set_assemble_transformation(block->instances[0]->get_transformation());
+
+    wxGetApp().obj_list()->paste_objects_into_list({p->model.objects.size() - 1});
+}
 
 //BBS: delete all from model
 void Plater::delete_all_objects_from_model()
@@ -20728,6 +21085,7 @@ int Plater::export_3mf(const boost::filesystem::path& output_path, SaveStrategy 
         if (!(store_params.strategy & SaveStrategy::Silence)) {
             // Success
             p->set_project_filename(path);
+            m_file_stamp = FileStamp::of_saved(into_path(path));
             BOOST_LOG_TRIVIAL(trace) << __FUNCTION__ << __LINE__ << " call set_project_filename: " << path;
         }
     }
@@ -22748,7 +23106,7 @@ int Plater::select_plate(int plate_index, bool need_slice)
             if (is_preview_shown())
             {
                 if (need_slice) { //from preview's thumbnail
-                    if ((invalidated & PrintBase::APPLY_STATUS_INVALIDATED) || (gcode_result->moves.empty())){
+                    if ((invalidated & PrintBase::APPLY_STATUS_INVALIDATED) || !gcode_result->has_moves()){
                         if (invalidated & PrintBase::APPLY_STATUS_INVALIDATED)
                             part_plate->update_slice_result_valid_state(false);
                         p->process_completed_with_error = -1;

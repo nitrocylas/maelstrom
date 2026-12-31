@@ -18,6 +18,7 @@ namespace libvgcode {
 class ViewerImpl;
 struct GCodeInputData;
 struct PathVertex;
+struct MoveSettings;
 class ColorRange;
 struct ColorPrint;
 
@@ -376,6 +377,15 @@ public:
     // Return the vertex at the given index
     //
     const PathVertex& get_vertex_at(size_t id) const;
+    //
+    // Return the fan speed, temperature and so on the given vertex is printed with.
+    //
+    const MoveSettings& get_move_settings(const PathVertex& vertex) const;
+    //
+    // Return the estimated time, in seconds, of the layer of the given vertex
+    // using the current time mode.
+    //
+    float get_layer_time(const PathVertex& vertex) const;
     //
     // Return the total estimated time, in seconds, using the current time mode.
     //

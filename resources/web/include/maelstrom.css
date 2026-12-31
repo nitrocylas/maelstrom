@@ -1,0 +1,93 @@
+/* What the pages of Maelstrom have in common: the colours of the theme, icons and buttons.
+   Dark unless the app says light (data-orca-theme on <html>). */
+:root {
+  --page: var(--mael-dark-page, #241D1F);
+  --raised: var(--mael-dark-raised, #2D2426);
+  --sunken: var(--mael-dark-sunken, #1B1517);
+  --line: var(--mael-dark-line, #554246);
+  --text: var(--mael-dark-text, #F3EAEA);
+  --quiet: var(--mael-dark-quiet, #B9A3A6);
+  --accent: var(--mael-accent, #B8505A);
+  --accent-hover: color-mix(in srgb, var(--mael-accent, #B8505A) 86%, black);
+  --accent-text: #FFFFFF;
+  --control: color-mix(in srgb, var(--mael-dark-raised, #2D2426) 70%, var(--mael-dark-line, #554246));
+  --control-hover: color-mix(in srgb, var(--mael-dark-raised, #2D2426) 40%, var(--mael-dark-line, #554246));
+  --edge: color-mix(in srgb, var(--mael-dark-line, #554246) 55%, var(--mael-dark-quiet, #B9A3A6));          /* outlines that have to be seen: fields, checkboxes */
+  --plan: color-mix(in srgb, var(--mael-dark-raised, #2D2426) 45%, var(--mael-dark-line, #554246));          /* the part of a toolpath not printed yet */
+  --good: #57C7A4;
+  --wait: #EDBB55;
+  --bad: #FF8C6B;
+  --info: #84BFDD;
+  --swatch-edge: rgb(255 255 255 / 0.28);
+  --shadow: 0 18px 50px rgb(0 0 0 / 0.45);
+
+  --size-small: 12px;
+  --size-body: 13px;
+  --size-name: 16px;
+  --size-figure: 30px;
+  --radius: 5px;
+  --radius-dialog: 10px;
+  --press: 80ms;
+  --release: 260ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-orca-theme="light"] {
+  --page: color-mix(in srgb, var(--mael-dark-page, #241D1F) 6%, white);
+  --raised: #FFFFFF;
+  --sunken: color-mix(in srgb, var(--mael-dark-page, #241D1F) 13%, white);
+  --line: color-mix(in srgb, var(--mael-dark-line, #554246) 32%, white);
+  --text: var(--mael-dark-page, #241D1F);
+  --quiet: color-mix(in srgb, var(--mael-dark-quiet, #B9A3A6) 50%, black);
+  --control: color-mix(in srgb, var(--mael-dark-line, #554246) 18%, white);
+  --control-hover: color-mix(in srgb, var(--mael-dark-line, #554246) 27%, white);
+  --edge: color-mix(in srgb, var(--mael-dark-line, #554246) 75%, white);
+  --plan: color-mix(in srgb, var(--mael-dark-line, #554246) 26%, white);
+  --good: #0E7257;
+  --wait: #835600;
+  --bad: #AD3413;
+  --info: #1F6487;
+  --swatch-edge: rgb(0 0 0 / 0.3);
+  --shadow: 0 18px 50px rgb(22 36 43 / 0.25);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html { color-scheme: dark; }
+html[data-orca-theme="light"] { color-scheme: light; }
+
+h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; font-size: inherit; font-weight: inherit; }
+ul { list-style: none; }
+strong { font-weight: 600; }
+.quiet { color: var(--quiet); }
+.sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.icon {
+  width: 16px; height: 16px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* Buttons */
+.btn {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 34px; padding: 0 13px;
+  border: 0; border-radius: var(--radius);
+  background: var(--control); color: var(--text);
+  font: inherit; font-weight: 600; white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms linear, transform var(--release) var(--ease), opacity 140ms linear;
+}
+/* 34px looks right in a dense list, this brings the clickable part up to 40. */
+.btn::before { content: ""; position: absolute; inset: -3px 0; }
+.btn:hover:not(:disabled) { background: var(--control-hover); }
+.btn:active:not(:disabled) { transform: scale(0.96); transition-duration: 140ms, var(--press), 140ms; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn--primary, .btn--danger { background: var(--accent); color: var(--accent-text); }
+.btn--primary:hover:not(:disabled), .btn--danger:hover:not(:disabled) { background: var(--accent-hover); }
+.btn--quiet { background: transparent; color: var(--quiet); }
+.btn--quiet:hover:not(:disabled) { color: var(--text); }
+.btn--icon { width: 34px; padding: 0; }

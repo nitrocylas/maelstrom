@@ -354,6 +354,16 @@ const PathVertex& Viewer::get_vertex_at(size_t id) const
     return m_impl->get_vertex_at(id);
 }
 
+const MoveSettings& Viewer::get_move_settings(const PathVertex& vertex) const
+{
+    return m_impl->get_move_settings(vertex);
+}
+
+float Viewer::get_layer_time(const PathVertex& vertex) const
+{
+    return m_impl->get_layer_time(vertex);
+}
+
 float Viewer::get_estimated_time() const
 {
     return m_impl->get_estimated_time();

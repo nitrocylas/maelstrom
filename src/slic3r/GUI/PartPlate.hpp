@@ -101,6 +101,7 @@ using GCodeResult = GCodeProcessorResult;
 // What estimate_wipe_tower_polygon did to a saved tower position that no longer fits the plate.
 struct WipeTowerRelocation
 {
+    bool leave_objects    = false; // asked for: also re-place a tower that fits the plate but stands on an object
     bool moved            = false; // re-placed, not just snapped onto the bound it was dropped past
     bool overlaps_objects = false; // no spot on the plate was clear of the objects, so it sits on one
 };
@@ -253,6 +254,8 @@ private:
     void calc_vertex_for_imex_warn_badge(int imex_icon_index, GLModel &model);
     // void calc_vertex_for_icons_background(int icon_count, GLModel &buffer);
     void render_background(bool force_default_color = false);
+    // Which set of bed_texture_info this plate shows.
+    int bed_texture_index() const;
     void render_logo(bool bottom, bool render_cali = true);
     void render_logo_texture(GLTexture &logo_texture, GLModel &logo_buffer, bool bottom);
     void render_exclude_area(bool force_default_color);
@@ -282,10 +285,21 @@ private:
 
     void on_filament_map_mode_change();
     // What a re-placed tower keeps clear of: each printable instance's convex hull, grown by its
-    // brim and the tower margin, in plate coordinates.
-    Polygons wipe_tower_obstacles(const DynamicPrintConfig &config) const;
+    // brim and the tower margin, in plate coordinates. `roomy` leaves space for what only slicing tells the size of,
+    // an auto brim and the supports, so it is for looking for a new spot and not for judging one.
+    Polygons wipe_tower_obstacles(const DynamicPrintConfig &config, bool roomy = false) const;
+    // The same objects as they really lie on the plate, with their holes and bays, each grown by `gap`.
+    // Goes through every triangle, so it isn't for the scene reload.
+    ExPolygons wipe_tower_outlines(const DynamicPrintConfig &config, double gap) const;
+    // The shortest slides that take all objects together off the area the printer needs free, the one with the
+    // most room for their brims first. Empty when they don't touch it, or when there is no room to slide.
+    std::vector<Vec2d> slides_off_excluded_area(const DynamicPrintConfig &config) const;
 
 public:
+    // Moves everything on the plate off that area, each object keeping its place among the others. tower_fits is
+    // asked after a slide: room for the brims is given up while it says no.
+    bool leave_excluded_area(const DynamicPrintConfig &config, const std::function<bool()> &tower_fits = {});
+
     static constexpr unsigned int PLATE_NAME_HOVER_ID = 6;
     static constexpr unsigned int PLATE_FILAMENT_MAP_ID = 8;
     static constexpr unsigned int PLATE_IMEX_MODE_ID = 9;
@@ -1134,6 +1148,9 @@ public:
     int load_from_3mf_structure(PlateDataPtrs& plate_data_list, int filament_count = 1);
     //load gcode files
     int load_gcode_files();
+    // Gives the plates G-code that was sliced earlier, one path per plate and empty for a plate
+    // without any. Opening the preview then reads the file instead of slicing.
+    void attach_gcode_files(const std::vector<std::string>& paths);
 
     template<class Archive> void serialize(Archive& ar)
     {
@@ -1153,9 +1170,10 @@ public:
     void init_bed_type_info();
     bool init_extruder_only_area_info();
     // Each load_*_textures() loads whatever of its set is not loaded yet; each load_next_*()
-    // loads one texture and returns false once none remain.
-    void load_bedtype_textures();
-    bool load_next_bedtype_texture();
+    // loads one texture and returns false once none remain. The bed types load one at a time, when
+    // a plate shows them: all of them at once held several hundred MB for plates nobody picked.
+    void load_bedtype_textures(int bed_type);
+    bool load_next_bedtype_texture(int bed_type);
     void load_extruder_only_area_textures();
     bool load_next_extruder_only_area_texture();
     // Starts loading the printer's logo texture, or sends the levels compressed since; false when
@@ -1168,7 +1186,7 @@ public:
     bool load_next_cali_texture();
     bool icon_textures_loaded() const { return m_del_texture.get_id() != 0 && m_icon_textures_dark == m_is_dark; }
     void load_icon_textures();
-    // Loads the next bed-type, calibration or extruder-area texture, or the logo, which rendering
+    // Loads the next texture the current plate is drawn with, or the logo, which rendering
     // otherwise loads on first use; false once none remain.
     bool load_next_plate_texture();
 
@@ -1188,7 +1206,7 @@ public:
 private:
     // The next part to load in each texture set, counted across the set's parts in order; reset
     // with the set's is_load_* flag.
-    size_t m_next_bedtype_texture{ 0 };
+    std::array<size_t, btCount> m_next_bedtype_texture{};
     size_t m_next_cali_texture{ 0 };
     size_t m_next_extruder_only_area_texture{ 0 };
 };

@@ -471,6 +471,7 @@ coordf_t Layer::get_sparse_infill_max_void_area()
                 max_void_area = std::max(max_void_area, 4.0 * spacing * spacing);
                 break;
             case ipCubic:
+            case ipMaelstrom:
             case ipAdaptiveCubic:
             case ipTriangles:
             case ipStars:
@@ -488,6 +489,29 @@ coordf_t Layer::get_sparse_infill_max_void_area()
 size_t Layer::get_extruder_id(unsigned int filament_id) const
 {
     return m_object->print()->get_extruder_id(filament_id);
+}
+
+ExPolygons SupportLayer::covered_area() const
+{
+    if (! support_islands.empty())
+        return support_islands;
+    ExPolygons area;
+    for (const ExPolygons *areas : { &base_areas, &roof_areas, &roof_1st_layer, &floor_areas })
+        append(area, *areas);
+    // The rafts of those trees have nothing but their lines.
+    return area.empty() ? union_ex(support_fills.polygons_covered_by_width()) : union_ex(area);
+}
+
+BoundingBox SupportLayer::covered_box() const
+{
+    BoundingBox box = get_extents(support_islands);
+    if (! box.defined) {
+        for (const ExPolygons *areas : { &base_areas, &roof_areas, &roof_1st_layer, &floor_areas })
+            box.merge(get_extents(*areas));
+        if (! box.defined)
+            box = get_extents(support_fills.polygons_covered_by_width());
+    }
+    return box;
 }
 
 BoundingBox get_extents(const LayerRegion &layer_region)

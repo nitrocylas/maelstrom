@@ -7,6 +7,7 @@
 #include "Plater.hpp"
 #include "GLCanvas3D.hpp" // ORCA: for live preview refresh when toggling "Dim lower layers"
 #include "MsgDialog.hpp"
+#include "Theme.hpp"
 #include "I18N.hpp"
 #include "libslic3r/AppConfig.hpp"
 #include "libslic3r/Format/DRC.hpp"
@@ -424,7 +425,7 @@ wxBoxSizer *PreferencesDialog::create_item_language_combobox(wxString title, wxS
         wxLANGUAGE_ROMANIAN
     };
 
-    auto translations = wxTranslations::Get()->GetAvailableTranslations(SLIC3R_APP_KEY);
+    auto translations = wxTranslations::Get()->GetAvailableTranslations(TRANSLATION_CATALOG);
     std::vector<const wxLanguageInfo *> language_infos;
     language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
     for (size_t i = 0; i < translations.GetCount(); ++i) {
@@ -1036,6 +1037,39 @@ wxBoxSizer* PreferencesDialog::create_item_darkmode(wxString title,wxString tool
     return m_sizer;
 }
 
+wxBoxSizer* PreferencesDialog::create_item_theme()
+{
+    std::vector<wxString> names;
+    unsigned int          current = 0;
+    const std::string     saved   = Theme::saved_choice();
+    for (const Theme::Palette& palette : Theme::all()) {
+        if (saved == palette.id)
+            current = names.size();
+        names.push_back(wxGetTranslation(wxString::FromUTF8(palette.name)));
+    }
+
+    auto [sizer, combobox] = create_item_combobox_base(_L("Color theme"), _L("The accent and the dark mode colors."), "maelstrom_theme", names, current);
+    combobox->GetDropDown().Bind(wxEVT_COMBOBOX, [this](wxCommandEvent& e) {
+        e.Skip();
+        const Theme::Palette& picked = Theme::all().at(e.GetSelection());
+        if (!Theme::save_choice(picked.id)) {
+            MessageDialog(this, _L("The theme could not be saved."), _L("Color theme"), wxOK | wxICON_ERROR).ShowModal();
+            return;
+        }
+        if (picked.id == std::string(Theme::active().id))
+            return;
+        // The drop-down is still closing here.
+        CallAfter([this] {
+            MessageDialog ask(this, _L("The new theme shows up after a restart. Restart now?"), _L("Color theme"), wxYES_NO | wxICON_QUESTION);
+            if (ask.ShowModal() != wxID_YES)
+                return;
+            EndModal(wxID_CANCEL);
+            wxGetApp().CallAfter([] { wxGetApp().restart(); });
+        });
+    });
+    return sizer;
+}
+
 void PreferencesDialog::set_dark_mode()
 {
 #ifdef __WINDOWS__
@@ -1565,10 +1599,7 @@ void PreferencesDialog::create()
         Thaw();
     });
 
-    auto item_color = StateColor(
-        std::make_pair(wxColour("#6B6B6C"), (int) StateColor::NotChecked),
-        std::make_pair(wxColour("#363636"), (int) StateColor::Normal)
-    );
+    const StateColor item_color = TabCtrl::ItemTextColour(wxColour("#363636"));
 
     for (size_t i = 0; i < m_pref_tabs->GetCount(); ++i)
         m_pref_tabs->SetItemTextColour(i, item_color);
@@ -1701,6 +1732,7 @@ void PreferencesDialog::create_items()
     auto item_darkmode         = create_item_darkmode(_L("Enable dark Mode"), "", "dark_color_mode");
     g_sizer->Add(item_darkmode);
 #endif
+    g_sizer->Add(create_item_theme());
 
     auto item_single_instance  = create_item_checkbox(_L("Allow only one OrcaSlicer instance"),
     #if __APPLE__
@@ -1759,6 +1791,12 @@ void PreferencesDialog::create_items()
 
     auto item_gcodes_warning   = create_item_checkbox(_L("Don't warn when loading 3MF with modified G-code"), "", "no_warn_when_modified_gcodes");
     g_sizer->Add(item_gcodes_warning);
+
+    auto item_ai_connections = create_item_checkbox(_L("Let AI apps on this PC connect"),
+        _L("AI apps on this computer can read the printers and the open project, change settings and slice. "
+           "Sending, pausing, resuming or cancelling a print always asks you first."),
+        "ai_connections", _L("(Requires restart)"));
+    g_sizer->Add(item_ai_connections);
 
     auto item_step_dialog = create_item_checkbox(
         _L("Show options when importing STEP file"), _L("If enabled, a parameter settings dialog will appear during STEP file import."), 

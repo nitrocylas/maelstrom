@@ -8,6 +8,7 @@
 #include "libslic3r/Config.hpp"
 #include "libslic3r/ArcFitter.hpp"
 #include "libslic3r/GCodeReader.hpp"
+#include "libslic3r/GCode/PackedMoves.hpp"
 #include "libslic3r/Point.hpp"
 #include "libslic3r/ExtrusionEntity.hpp"
 #include "libslic3r/PrintConfig.hpp"
@@ -331,6 +332,8 @@ inline constexpr float DEFAULT_FILAMENT_DENSITY = 1.245f;
         std::string filename;
         unsigned int id;
         std::vector<MoveVertex> moves;
+        // Stands in for `moves` once the preview has its own copy. Ask has_moves(), not moves.empty().
+        PackedMoves packed_moves;
         ObjectMass plate_mass;
         // One per object instance, and one per connected body of the instances of several, when the sliced objects were at hand.
         std::vector<ObjectMass> object_masses;
@@ -425,6 +428,13 @@ inline constexpr float DEFAULT_FILAMENT_DENSITY = 1.245f;
         BedType bed_type = BedType::btCount;
         void reset();
 
+        bool has_moves() const { return !moves.empty() || !packed_moves.empty(); }
+        // The caller holds the lock for these three. pack_moves() leaves `moves` alone when they can't be packed.
+        void pack_moves();
+        // Throws when memory runs out or the packed data is damaged.
+        void unpack_moves();
+        std::vector<MoveVertex> unpacked_moves() const;
+
         //BBS: add mutex for protection of gcode result
         mutable std::mutex result_mutex;
         GCodeProcessorResult& operator=(const GCodeProcessorResult &other) { assign(other); return *this; }
@@ -436,6 +446,7 @@ inline constexpr float DEFAULT_FILAMENT_DENSITY = 1.245f;
             filename = std::forward<Other>(other).filename;
             id = std::forward<Other>(other).id;
             moves = std::forward<Other>(other).moves;
+            packed_moves = std::forward<Other>(other).packed_moves;
             plate_mass = std::forward<Other>(other).plate_mass;
             object_masses = std::forward<Other>(other).object_masses;
             body_masses = std::forward<Other>(other).body_masses;

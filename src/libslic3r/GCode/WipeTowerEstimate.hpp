@@ -70,4 +70,8 @@ bool prime_tower_is_printed(const ConfigBase &config, PrintSequence print_sequen
 std::optional<Point> nearest_clear_wipe_tower_anchor(const BoundingBox &anchor_bounds, const Polygon &footprint,
                                                      const Polygons &obstacles, const Point &target);
 
+// The shapes cut into triangles. As obstacles for the search above they keep their holes and bays,
+// where a tower may well stand.
+Polygons convex_pieces(const ExPolygons &shapes);
+
 } // namespace Slic3r

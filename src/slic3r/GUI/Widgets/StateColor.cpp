@@ -1,6 +1,8 @@
 #include "StateColor.hpp"
+#include "../Theme.hpp"
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <wx/colour.h>
 #include <map>
 #include <tuple>
@@ -10,51 +12,109 @@ static bool gDarkMode = false;
 
 static bool operator<(wxColour const &l, wxColour const &r) { return l.GetRGBA() < r.GetRGBA(); }
 
-static std::map<wxColour, wxColour> gDarkColors{
-    {"#009688", "#00675b"}, // rgb(0, 150, 136)    ORCA color
-    {"#1F8EEA", "#2778D2"}, // rgb(31, 142, 234)   ???
-    {"#FF6F00", "#D15B00"}, // rgb(255, 111, 0)    Secondary color
-    {"#D01B1B", "#BB2A3A"}, // rgb(208, 27, 27)    ???
-    {"#262E30", "#EFEFF0"}, // rgb(38, 46, 48)     Button text color | Input Text Color
-    {"#DFDFDF", "#3E3E45"}, // rgb(223, 223, 223)  Button Background color
-    {"#D4D4D4", "#4D4D54"}, // rgb(212, 212, 212)  Button Background color on Hover
-    {"#6B6A6A", "#909090"}, // rgb(107, 107, 106)  Button Dimmed text
-    {"#26A69A", "#008172"}, // rgb(0, 150, 136)    Button Confirm Color hover | ORCA Color Hover
-    {"#6B6B6A", "#B3B3B5"}, // rgb(107, 107, 106)  Input box side text
-    {"#2C2C2E", "#B3B3B4"}, // rgb(44, 44, 46)     ???
-    {"#6B6B6B", "#818183"}, // rgb(107, 107, 107)  Disabled Text
-    {"#ACACAC", "#65656A"}, // rgb(172, 172, 172)  Disabled Text on boxes | Dimmed Elements
-    {"#EEEEEE", "#4C4C55"}, // rgb(238, 238, 238)  Separator Line | Title Line Color
-    {"#E8E8E8", "#3E3E45"}, // rgb(232, 232, 232)  ???
-    {"#323A3D", "#E5E5E4"}, // rgb(50, 58, 61)     Softer text color
-    {"#FFFFFF", "#2D2D31"}, // rgb(255, 255, 255)  Window background
-    {"#F8F8F8", "#36363C"}, // rgb(248, 248, 248)  Sidebar > Titlebar > Gradient Top | BBL monitor page titlebar bg
-    {"#F1F1F1", "#36363B"}, // rgb(241, 241, 241)  Sidebar > Titlebar > Gradient Bottom
-    {"#3B4446", "#2D2D30"}, // rgb(59, 68, 78)     Top Bar / Main tab bar bg color
-    {"#CECECE", "#54545B"}, // rgb(206, 206, 206)  Sidebar wxPanel bg | 
-    {"#DBFDD5", "#3B3B40"}, // rgb(219, 253, 213)  Not Used anymore // Was used for BBS combo boxes etc
-    {"#000000", "#FFFFFE"}, // rgb(0, 0, 0)        Mostly Text color wxBlack
-    {"#F4F4F4", "#36363D"}, // rgb(244, 244, 244)  ???
-    {"#DBDBDB", "#4A4A51"}, // rgb(219, 219, 219)  Input/Combo Box Border Color
-    {"#EDFAF2", "#283232"}, // rgb(229, 240, 238)  Not Used anymore // Was used for BBS Combo / Dropdown focused background color
-    {"#323A3C", "#E5E5E6"}, // rgb(50, 58, 60)     Text color used on search list | 
-    {"#303A3C", "#E5E5E5"}, // rgb(48, 58, 60)     Object Table > Column header text color | StaticBox Border Color
-    {"#FEFFFF", "#242428"}, // rgb(254, 255, 255)  Side Tabbar bg | 
-    {"#A6A9AA", "#2D2D29"}, // rgb(166, 169, 170)  Seperator color
-    {"#363636", "#B2B3B5"}, // rgb(54, 54, 54)     Sidebar > Parameter Label/Title color | Sidebar tab text | Create Filament window text
-    {"#F0F0F1", "#333337"}, // rgb(240, 240, 241)  Disabled element background // ORCA Used better background color for dark mode
-    {"#9E9E9E", "#53545A"}, // rgb(158, 158, 158)  ???
-    {"#D7E8DE", "#1F2B27"}, // rgb(215, 232, 222)  Not Used anymore // Leftover from BBS
-    {"#2B3436", "#808080"}, // rgb(43, 52, 54)     Not Used anymore // Leftover from BBS. Was used as main fill color of icons
-    {"#ABABAB", "#ABABAB"},
-    {"#D9D9D9", "#27272A"}, // rgb(217, 217, 217)  Sidebar > Toggle button track color
-    {"#FFFEFE", "#D8D9D9"}, // rgb(255, 254, 254)  Sidebar > Toggle button thumb color
-    {"#EBF9F0", "#293F34"},
-    //{"#F0F0F0", "#4C4C54"},
-    // ORCA
-    {"#BFE1DE", "#223C3C"}, // rgb(191, 225, 222)  Dropdown checked item background color > ORCA color with %25 opacity
-    {"#E5F0EE", "#283232"}, // rgb(229, 240, 238)  Combo / Dropdown focused background color > ORCA color with %10 opacity
+namespace Theme = Slic3r::Theme;
+
+static Theme::Rgb to_rgb(wxColour const &color)
+{
+    return Theme::Rgb(color.Red()) << 16 | Theme::Rgb(color.Green()) << 8 | Theme::Rgb(color.Blue());
+}
+
+// Turns OrcaSlicer's teal family into our accent. Touches no globals of this file, because StateColors
+// in other files are built during static initialization.
+static wxColour themed(wxColour const &color)
+{
+    if (!color.IsOk())
+        return color;
+    const Theme::Rgb rgb = to_rgb(color);
+    const Theme::Rgb out = Theme::from_token(rgb);
+    return out == rgb ? color : wxColour((out >> 16) & 0xFF, (out >> 8) & 0xFF, out & 0xFF, color.Alpha());
+}
+
+struct DarkPair
+{
+    Theme::Rgb light, dark;
 };
+
+// The dark palette. Keys are OrcaSlicer's light colors.
+// These mean something and look the same in every theme.
+static constexpr DarkPair SIGNAL_COLORS[]{
+    {0x1F8EEA, 0x2778D2}, // rgb(31, 142, 234)   ???
+    {0xFF6F00, 0xD15B00}, // rgb(255, 111, 0)    Secondary color
+    {0xD01B1B, 0xE5452E}, // rgb(208, 27, 27)    Error color. Leans to orange in dark mode, a plain red reads as the accent there.
+                          // It also stands in for OrcaSlicer's lighter #E14747, which sits too close to cherry
+    {0xABABAB, 0xABABAB},
+};
+
+// Surfaces and text, as the Storm theme has them.
+static constexpr DarkPair NEUTRAL_COLORS[]{
+    {0x262E30, 0xE8F1F0}, // rgb(38, 46, 48)     Button text color | Input Text Color
+    {0xDFDFDF, 0x263A43}, // rgb(223, 223, 223)  Button Background color
+    {0xD4D4D4, 0x304751}, // rgb(212, 212, 212)  Button Background color on Hover
+    {0x6B6A6A, 0x8FA6AD}, // rgb(107, 107, 106)  Button Dimmed text
+    {0x6B6B6A, 0x9DB3BA}, // rgb(107, 107, 106)  Input box side text
+    {0x2C2C2E, 0x9CB2B9}, // rgb(44, 44, 46)     ???
+    {0x6B6B6B, 0x7D949C}, // rgb(107, 107, 107)  Disabled Text
+    {0xACACAC, 0x5A7078}, // rgb(172, 172, 172)  Disabled Text on boxes | Dimmed Elements
+    {0xEEEEEE, 0x2E434C}, // rgb(238, 238, 238)  Separator Line | Title Line Color
+    {0xE8E8E8, 0x273B44}, // rgb(232, 232, 232)  ???
+    {0x323A3D, 0xDCE7E6}, // rgb(50, 58, 61)     Softer text color
+    {0xFFFFFF, 0x16242B}, // rgb(255, 255, 255)  Window background
+    {0xF8F8F8, 0x1B2C34}, // rgb(248, 248, 248)  Sidebar > Titlebar > Gradient Top | BBL monitor page titlebar bg
+    {0xF1F1F1, 0x1A2B33}, // rgb(241, 241, 241)  Sidebar > Titlebar > Gradient Bottom
+    {0x3B4446, 0x101B21}, // rgb(59, 68, 78)     Top Bar / Main tab bar bg color
+    {0xCECECE, 0x3F5761}, // rgb(206, 206, 206)  Sidebar wxPanel bg | 
+    {0xDBFDD5, 0x263B44}, // rgb(219, 253, 213)  Not Used anymore // Was used for BBS combo boxes etc
+    {0x000000, 0xE9F2F1}, // rgb(0, 0, 0)        Mostly Text color wxBlack
+    {0xF4F4F4, 0x1C2D35}, // rgb(244, 244, 244)  ???
+    {0xDBDBDB, 0x3A515B}, // rgb(219, 219, 219)  Input/Combo Box Border Color
+    {0xEDFAF2, 0x20302F}, // rgb(237, 250, 242)  Not Used anymore // Was used for BBS Combo / Dropdown focused background color
+    {0x323A3C, 0xDDE8E7}, // rgb(50, 58, 60)     Text color used on search list | 
+    {0x303A3C, 0xDEE9E8}, // rgb(48, 58, 60)     Object Table > Column header text color | StaticBox Border Color
+    {0xFEFFFF, 0x121F26}, // rgb(254, 255, 255)  Side Tabbar bg | 
+    {0xA6A9AA, 0x17252C}, // rgb(166, 169, 170)  Seperator color
+    {0x363636, 0xB9C9CD}, // rgb(54, 54, 54)     Sidebar > Parameter Label/Title color | Sidebar tab text | Create Filament window text
+    {0xF0F0F1, 0x1D2E36}, // rgb(240, 240, 241)  Disabled element background // ORCA Used better background color for dark mode
+    {0x9E9E9E, 0x4F666F}, // rgb(158, 158, 158)  ???
+    {0xD7E8DE, 0x1E2B2E}, // rgb(215, 232, 222)  Not Used anymore // Leftover from BBS
+    {0x2B3436, 0x7F969E}, // rgb(43, 52, 54)     Not Used anymore // Leftover from BBS. Was used as main fill color of icons
+    {0xD9D9D9, 0x0E181D}, // rgb(217, 217, 217)  Sidebar > Toggle button track color
+    {0xFFFEFE, 0xD5E0DF}, // rgb(255, 254, 254)  Sidebar > Toggle button thumb color
+    {0xEBF9F0, 0x293F34},
+    //{0xF0F0F0, 0x4C4C54},
+};
+
+static std::map<wxColour, wxColour> make_dark_colors()
+{
+    std::map<wxColour, wxColour> colors;
+    std::set<Theme::Rgb>         taken;
+    for (auto [light, dark] : SIGNAL_COLORS)
+        taken.insert({light, dark});
+    for (auto [light, dark] : NEUTRAL_COLORS)
+        taken.insert(light);
+
+    // lightModeColorFor() reads the map backwards, so no two entries may share a dark value and none may be
+    // another entry's light one. Where two would land on the same color, one step of blue keeps them apart.
+    auto add = [&colors, &taken](Theme::Rgb light, Theme::Rgb dark) {
+        while (taken.count(dark) != 0 || Theme::from_token(dark) != dark)
+            dark = (dark & 0xFF) < 0xFF ? dark + 1 : dark - 0x100;
+        taken.insert(dark);
+        colors[Theme::to_wx(light)] = Theme::to_wx(dark);
+    };
+
+    for (auto [light, dark] : SIGNAL_COLORS)
+        colors[Theme::to_wx(light)] = Theme::to_wx(dark);
+    const Theme::Palette &theme = Theme::active();
+    taken.insert({Theme::accent(theme), Theme::accent_hover(theme), Theme::tint_10(theme), Theme::tint_25(theme)});
+    add(Theme::accent(theme), Theme::accent_dark(theme));
+    add(Theme::accent_hover(theme), Theme::accent_hover_dark(theme));
+    add(Theme::tint_25(theme), Theme::tint_25_dark(theme)); // Dropdown checked item background color
+    add(Theme::tint_10(theme), Theme::tint_10_dark(theme)); // Combo / Dropdown focused background color
+    for (auto [light, dark] : NEUTRAL_COLORS)
+        add(light, Theme::neutral(dark));
+    return colors;
+}
+
+static std::map<wxColour, wxColour> gDarkColors = make_dark_colors();
 
 std::tuple<double, double, double> StateColor::GetLAB(const wxColour& color) {
     // Convert color to RGB color space
@@ -192,8 +252,9 @@ std::map<wxColour, wxColour> const & StateColor::GetDarkMap()
 
 void StateColor::SetDarkMode(bool dark) { gDarkMode = dark; }
 
-inline wxColour darkModeColorFor2(wxColour const &color)
+inline wxColour darkModeColorFor2(wxColour const &original)
 {
+    const wxColour color = themed(original);
     if (!gDarkMode)
         return color;
     auto iter = gDarkColors.find(color);
@@ -208,8 +269,9 @@ std::map<wxColour, wxColour> revert(std::map<wxColour, wxColour> const & map)
     return map2;
 }
 
-wxColour StateColor::lightModeColorFor(wxColour const &color)
+wxColour StateColor::lightModeColorFor(wxColour const &original)
 {
+    const wxColour color = themed(original);
     static std::map<wxColour, wxColour> gLightColors = revert(gDarkColors);
     auto iter = gLightColors.find(color);
     if (iter != gLightColors.end()) return iter->second;
@@ -227,7 +289,7 @@ StateColor::StateColor(unsigned long color) { append(color, 0); }
 void StateColor::append(wxColour const & color, int states)
 {
     statesList_.push_back(states);
-    colors_.push_back(color);
+    colors_.push_back(themed(color));
 }
 
 void StateColor::append(wxString const & color, int states)
@@ -321,7 +383,7 @@ bool StateColor::setColorForStates(wxColour const &color, int states)
 {
     for (int i = 0; i < statesList_.size(); ++i) {
         if (statesList_[i] == states) {
-            colors_[i] = color;
+            colors_[i] = themed(color);
             return true;
         }
     }
