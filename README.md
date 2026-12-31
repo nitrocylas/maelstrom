@@ -1,35 +1,48 @@
-<div align="center">
+<p align="center">
+  <img src="docs/images/banner.png" alt="Maelstrom, one slicer for every printer you own">
+</p>
 
-<img alt="Maelstrom logo" src="resources/images/OrcaSlicer_192px.png" width="120" height="120">
+<p align="center">
+  <a href="../../releases/latest"><b>Download for Windows</b></a> ·
+  <a href="docs/connect-a-printer.md">Connect a printer</a> ·
+  <a href="#build-it-yourself">Build it</a>
+</p>
 
-# Maelstrom
-
-One slicer for every printer you own, all of them on one page.
-
-[Download](../../releases/latest) · [Connect a printer](docs/connect-a-printer.md) · [Build it](#build-it-yourself)
-
-</div>
-
-![The Fleet page with four printers](docs/images/fleet.png)
+![Three coasters on the plate, ready to slice](docs/images/prepare.png)
 
 Maelstrom is a fork of [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) 2.5.3 for people with more than one printer,
 and more than one brand. Creality, Flashforge, Bambu Lab and Klipper printers sit next to each other, and one project can go
 to any of them. It talks to them over your own network. No account, no cloud.
 
-## What it adds
+## Every printer on one page
 
-- **Fleet page.** Every printer with its camera, temperatures, spools and time left. Pause, resume, light, speed and fans from there.
-- **Sliced for the printer it goes to.** Send one plate to a K2 and a P1S and each gets its own slice.
-- **Colours matched to what is loaded.** You see which spool each colour lands on before anything starts, and can change it.
-- **A queue that waits for you.** The next job starts when you say the bed is clear, never by itself.
+![The Fleet page with four printers](docs/images/fleet.png)
+
+Cameras, temperatures, spools and time left, whatever the brand. Pause, resume, light, speed and fans are right there.
+Jobs can wait in a queue, and the next one starts when you say the bed is clear, never by itself.
+
+## You see the colours before it prints
+
+![Matching the project's colours to the loaded spools](docs/images/send.png)
+
+A plate is sliced again for each printer it goes to, and its colours are matched to the spools that are loaded there. You can
+change the match, and it tells you when a spool may run out.
+
+## It keeps track of your spools
+
+![The Workshop page with a shelf of spools](docs/images/workshop.png)
+
+What is on the shelf, what is in the printers, what was printed and what it cost.
+
+## And also
+
 - **It watches the print.** Looks for spaghetti through the camera, on your own PC, and sends a Windows notification.
 - **Priming without a prime tower.** Colour changes can be primed into the tree supports.
 - **Prime tower check.** Every slice is played through to see whether the nozzle rubs the tower.
-- **Workshop.** Your spools, what was printed, and what it cost.
 - **AI connection.** Any app that speaks MCP can look, slice and prepare a print. [It has to ask you before printing](docs/HLSD/ai-connections.md).
 - Seven colour themes, project tabs, and a browser for the model sites.
 
-Everything OrcaSlicer does is still there.
+Everything OrcaSlicer does is still there. The printers in these pictures are made up.
 
 ## Printers
 
